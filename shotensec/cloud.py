@@ -14,8 +14,8 @@ and `scan` uploads only after `--confirm-upload`.
 """
 import hashlib
 import http.client
-import importlib.metadata as metadata
 import json
+import gzip
 import os
 import stat
 import sys
@@ -42,12 +42,9 @@ RATE_LIMIT_MAX_SLEEP = 60
 
 
 def package_version():
-    try:
-        return metadata.version('shotensec')
-    except metadata.PackageNotFoundError:
-        return __version__
-    except Exception:
-        return __version__
+    # The imported code is authoritative, including source checkouts where an
+    # older installed distribution may still leave stale egg-info metadata.
+    return __version__
 
 
 USER_AGENT = f'shotensec-cli/{package_version()}'
@@ -206,6 +203,10 @@ def urllib_transport(method, url, body=None, headers=None, timeout=DEFAULT_TIMEO
     merged.update(headers or {})
     # The Cloudflare edge rejects a missing/foreign UA with Error 1010; always send ours.
     merged['User-Agent'] = USER_AGENT
+    if (method == 'POST' and urllib.parse.urlsplit(url).path == '/v1/scans'
+            and data is not None and len(data) > 1_000_000):
+        data = gzip.compress(data, compresslevel=1, mtime=0)
+        merged['Content-Encoding'] = 'gzip'
     request = urllib.request.Request(url, data=data, method=method, headers=merged)
     try:
         with _open(request, timeout, connect_timeout) as response:

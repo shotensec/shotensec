@@ -7,10 +7,13 @@ flag form.
 """
 import argparse
 import json
+import os
+import shlex
+import stat
 import sys
 from pathlib import Path
-from .collect import collect
-from .bundle import BundleError, BundleLimitError, dumps
+from .collect import collect, tier1_kind
+from .bundle import BundleError, BundleLimitError, MAX_BUNDLE_BYTES, dumps, loads
 
 
 COMMANDS = ('login', 'whoami', 'logout', 'scan', 'collect', 'preview', 'skill', 'mcp-server')
@@ -22,7 +25,7 @@ Commands:
   login     Sign in with the device flow (OAuth 2.0 device grant)
   whoami    Show the signed-in account, plan and credits
   logout    Revoke the session and remove local credentials
-  scan      Collect evidence and upload it (requires --confirm-upload)
+  scan      Collect evidence or reuse --bundle and upload (requires --confirm-upload)
   collect   Collect evidence only (same as the flag form below)
 
 Customer kit (for coding agents):
@@ -34,8 +37,9 @@ Collector options (flag form / `collect`):
   --scope <dir>       folder to inspect (repeatable)
   --home              include harness configuration under your home directory
   --system            include installed packages, services and commands
-  --dry-run           print the exact bundle bytes and write no files
+  --dry-run           print exact bundle bytes (also save with --out)
   --out <file>        write the bundle here (required unless --dry-run)
+  --exclude <glob>    skip matching paths (repeatable); also reads .shotenignore
   --profile <file>    explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)
 
 Upload safety:
@@ -71,7 +75,10 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
     if command == 'login':
         ap.add_argument('--client-name', help='label shown on the approval page (ASCII, <=64)')
     if command == 'scan':
-        ap.add_argument('--scope', action='append', required=True)
+        source = ap.add_mutually_exclusive_group(required=True)
+        source.add_argument('--scope', action='append')
+        source.add_argument('--bundle', help='upload a saved, validated bundle without collecting again')
+        ap.add_argument('--exclude', action='append', default=[], help='exclude glob (repeatable)')
         ap.add_argument('--mode', choices=('free', 'full'), default='free')
         ap.add_argument('--confirm-upload', action='store_true',
                         help='required: you are authorized to scan this scope and to upload the masked bundle')
@@ -106,17 +113,31 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
             if not a.confirm_upload:
                 ap.error('--confirm-upload is required: nothing is uploaded without it '
                          '(use `shotensec --scope ... --dry-run` to inspect the bundle first)')
-            for root in a.scope:
-                if not Path(root).expanduser().exists():
-                    ap.error('scope not found')
-            bundle = collect(a.scope, profile=a.profile)
-            text = dumps(bundle)
-            view = client.upload_scan(json.loads(text), a.mode, wait=not a.no_wait,
+            if a.bundle:
+                if a.profile or a.exclude:
+                    ap.error('--profile/--exclude apply to collection; cannot combine with --bundle')
+                path = Path(a.bundle).expanduser()
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, 'rb') as fh:
+                    if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                        raise ValueError('bundle must be a regular file')
+                    raw = fh.read(MAX_BUNDLE_BYTES + 1)
+                bundle = loads(raw)
+                text = raw.decode('utf-8')
+                history_root = path.absolute().parent
+            else:
+                for root in a.scope:
+                    if not Path(root).expanduser().exists():
+                        ap.error('scope not found')
+                bundle = collect(a.scope, profile=a.profile, exclude=a.exclude)
+                text = dumps(bundle)
+                history_root = Path(a.scope[0]).expanduser()
+            view = client.upload_scan(bundle, a.mode, wait=not a.no_wait,
                                       idempotency_key=a.idempotency_key)
             if a.no_wait:
                 print(json.dumps(view, sort_keys=True))
                 return 0
-            folder = cloud.write_history(Path(a.history_root or a.scope[0]).expanduser(), text, view)
+            folder = cloud.write_history(Path(a.history_root).expanduser() if a.history_root else history_root, text, view)
             print(f"scan {view['id']}: {view['status']} -> {folder}", file=sys.stderr)
             return 0 if view['status'] == 'completed' else 3
         return 0
@@ -158,6 +179,7 @@ def preview_main(argv=None):
         epilog='Run this before `shotensec scan`. Nothing is read from secret files and no '
                'bundle text is printed unless you ask for --json (summary only).')
     ap.add_argument('--scope', action='append', default=[])
+    ap.add_argument('--exclude', action='append', default=[], help='exclude glob (repeatable); also reads .shotenignore')
     ap.add_argument('--home', action='store_true')
     ap.add_argument('--system', action='store_true')
     ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
@@ -170,7 +192,7 @@ def preview_main(argv=None):
         for root in a.scope:
             if not Path(root).expanduser().exists():
                 ap.error('scope not found')
-        bundle = collect(a.scope, a.home, a.system, profile=a.profile)
+        bundle = collect(a.scope, a.home, a.system, profile=a.profile, exclude=a.exclude)
         facts = summarize(bundle, dumps(bundle))
         if a.json:
             print(json.dumps(facts, sort_keys=True))
@@ -200,8 +222,9 @@ def collect_main(argv=None):
     ap = argparse.ArgumentParser(
         description='Collect masked Shoten evidence (offline; no security rules).',
         epilog='Subcommands: login, whoami, logout, scan. Use --dry-run to preview the exact '
-               'bundle bytes without writing or uploading anything.')
+               'bundle bytes; add --out to save them for reuse. Uploads nothing.')
     ap.add_argument('--scope', action='append', default=[])
+    ap.add_argument('--exclude', action='append', default=[], help='exclude glob (repeatable); also reads .shotenignore')
     ap.add_argument('--home', action='store_true')
     ap.add_argument('--system', action='store_true')
     ap.add_argument('--baseline')
@@ -209,7 +232,7 @@ def collect_main(argv=None):
     ap.add_argument('--catalog', help='local replacement discovery catalog')
     ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
     ap.add_argument('--out', help='bundle JSON destination')
-    ap.add_argument('--dry-run', action='store_true', help='print exact bundle bytes; write no files')
+    ap.add_argument('--dry-run', action='store_true', help='print exact bundle bytes; optionally save with --out for scan --bundle')
     a = ap.parse_args(argv)
     if not (a.scope or a.home or a.system or a.tools_export):
         ap.error('choose --scope, --home, --system or --tools-export')
@@ -236,17 +259,31 @@ def collect_main(argv=None):
                 raise ValueError('input size limit')
             return json.loads(text)
         baseline, catalog = local_json(a.baseline), local_json(a.catalog)
+        exclusions = list(a.exclude)
+        if a.out:
+            out = Path(a.out).expanduser()
+            for root in a.scope:
+                try:
+                    rel = out.resolve().relative_to(Path(root).expanduser().resolve()).as_posix()
+                except ValueError:
+                    continue
+                if tier1_kind(rel):
+                    ap.error('bundle output cannot replace a protected agent surface')
+                exclusions.append(rel)
         text = dumps(collect(a.scope, a.home, a.system, baseline, a.tools_export, catalog=catalog,
-                             profile=a.profile))
+                             profile=a.profile, exclude=exclusions))
         if a.dry_run:
             sys.stdout.write(text)
-        else:
-            out = Path(a.out).expanduser()
-            # Refuse destinations inside scan roots: reruns must not collect their prior output.
-            if any(out.resolve() == Path(r).expanduser().resolve() or Path(r).expanduser().resolve() in out.resolve().parents for r in a.scope):
-                ap.error('write the bundle outside the collection scope')
-            with out.open('x') as f:
+        if a.out:
+            # Private, exclusive creation; a rerun never overwrites an unseen bundle.
+            fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 f.write(text)
+            if loads(out.read_bytes()) != loads(text):
+                raise ValueError('bundle write verification failed')
+            print('Reuse without collection: ' + shlex.join([
+                'shoten', 'scan', '--bundle', str(out), '--mode', 'free', '--confirm-upload']),
+                file=sys.stderr)
         return 0
     except BundleLimitError as e:
         # Local-only actionable diagnostics; nothing is uploaded.

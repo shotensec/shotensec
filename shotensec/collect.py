@@ -21,7 +21,7 @@ from .privacy import Redactor, is_sample, mask_env_sample, secret_file
 
 # Public discovery data, independent of the private rulepack.
 CATALOG = {
-    'version': '3',
+    'version': '4',
     # `.shoten` holds this tool's own history/bundles: never re-collect it.
     'skip_dirs': ['.git', '__pycache__', '.venv', 'venv', '.mypy_cache', '.pytest_cache', '.tox', 'dist', 'build', '.next', '.cache', '.shoten'],
     'text_suffixes': ['.json', '.toml', '.yaml', '.yml', '.py', '.ipynb', '.md', '.markdown', '.txt', '.sh', '.bash', '.ps1', '.js', '.mjs', '.cjs', '.ts', '.tf', '.hcl', '.pth',
@@ -154,7 +154,19 @@ PROFILE_KEYS = ('exclude_globs', 'include_scopes')
 # They decide what the AI system can do, so hiding them would blind the scan.
 # P0-3 (Run 6): the patterns are depth-agnostic, so a nested `packages/app/.claude/`
 # or `skills/evil/SKILL.md` is protected exactly like a root-level one.
+DEFAULT_EXCLUDES = ('vendor', 'nuclei-templates', '.ruff_cache', '.idea',
+                    'coverage', '.coverage', 'htmlcov', '.nuxt', '.output')
+
 TIER1_GLOBS = (
+    '**/.agents/**', '**/.codex/**', '**/.gemini/**', '**/.pi/**', '**/.roo/**',
+    '**/.kiro/**', '**/.continue/**', '**/.windsurf/**', '**/skills/**',
+    '**/*mcp*.json', '**/*mcp*.yaml', '**/*mcp*.yml', '**/GEMINI.md',
+    '**/.cursorrules', '**/.windsurfrules', '**/.clinerules', '**/.roomodes',
+    '**/.goosehints', '**/.aiderignore', '**/.cursorignore', '**/.codeiumignore',
+    '**/.geminiignore', '**/.clineignore', '**/.rooignore', '**/.copilotignore',
+    '**/*mcp*.toml', '**/*mcp*.jsonc', '**/*mcp*.json5',
+    *(f'**/{name}' for name in HOME_FILES),
+    *(f'**/{name}/**' for name in HOME_DIRS),
     '**/.claude/**', '**/.cursor/**', '**/.github/workflows/**', '**/.mcp.json',
     '**/CLAUDE.md', '**/AGENTS.md', '**/SKILL.md',
     '**/docker-compose*.yml', '**/docker-compose*.yaml', '**/compose*.yml',
@@ -163,18 +175,28 @@ TIER1_GLOBS = (
 # Path components that name a Tier-1 surface or an ancestor of one. A directory
 # carrying one of these may not be pruned. `..` never matches: the variants are
 # compared as whole path segments.
-TIER1_COMPONENTS = ('.claude', '.cursor', '.github', '.mcp.json', 'CLAUDE.md', 'AGENTS.md',
+TIER1_COMPONENTS = ('.agents', '.codex', '.gemini', '.pi', '.roo', '.kiro',
+                    '.continue', '.windsurf', 'skills', '.claude', '.cursor', '.github', '.mcp.json', 'CLAUDE.md', 'AGENTS.md',
                     'SKILL.md', 'templates')
 TIER1_PREFIXES = ('docker-compose', 'compose')
 # P0-3 (Run 6): walking a restricted directory to rescue a nested Tier-1 surface is
 # bounded so a huge excluded tree cannot turn a preview into a full filesystem walk.
 TIER1_RESCUE_MAX_ENTRIES = 50_000
+_TIER1_MARKERS = frozenset(TIER1_COMPONENTS) | frozenset(
+    name.split('/')[0] for name in (*HOME_FILES, *HOME_DIRS)) | frozenset({
+    '.cursorrules', '.windsurfrules', '.clinerules', '.roomodes', '.goosehints',
+    '.aiderignore', '.cursorignore', '.codeiumignore', '.geminiignore',
+    '.clineignore', '.rooignore', '.copilotignore', 'GEMINI.md'})
 
 
 def tier1_kind(rel):
     """'surface' for a Tier-1 agent surface, 'ancestor' for a folder that may hold one."""
     rel = str(rel or '').strip('/')
     if not rel:
+        return ''
+    parts = rel.split('/')
+    if not any(part in _TIER1_MARKERS or part.startswith(TIER1_PREFIXES)
+               or 'mcp' in part for part in parts):
         return ''
     if any(matches_glob(rel, pattern) for pattern in TIER1_GLOBS):
         return 'surface'
@@ -473,7 +495,7 @@ def model_facts(fh, suffix, size, redact, notes):
 
 
 def collect(scopes=(), home=False, system=False, baseline=None, tools_export=None, *, catalog=None, version_fn=None, command_fn=None,
-            profile=None, max_bundle_bytes=None, progress=True, progress_stream=None,
+            profile=None, exclude=(), max_bundle_bytes=None, progress=True, progress_stream=None,
             progress_every=1000, progress_interval=2.0):
     catalog = CATALOG if catalog is None else catalog
     # Catalogs add discovery only; no shell expressions, commands or rule values.
@@ -505,18 +527,16 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
     # decide what an AI system can do (P0-3, Wave 3 audit). Anything it tries to
     # hide here is kept and reported instead.
     profile_state = {'excluded': 0, 'tier1_kept': set()}
-    roots_by_length = sorted(roots, key=lambda r: -len(str(r)))
+    root_prefixes = [str(r).rstrip(os.sep) + os.sep
+                     for r in sorted(roots, key=lambda r: -len(str(r)))]
 
     def folder_label(path):
-        for root in roots_by_length:
-            try:
-                rel = Path(path).relative_to(root).as_posix()
-            except ValueError:
-                continue
-            if rel == '.':
+        for prefix in root_prefixes:
+            if path == prefix.rstrip(os.sep):
                 return '(scope root)'
-            parts = rel.split('/')
-            return parts[0] + '/' if len(parts) > 1 else '(scope root files)'
+            if path.startswith(prefix):
+                rel = path[len(prefix):]
+                return rel.split(os.sep, 1)[0] + '/' if os.sep in rel else '(scope root files)'
         return '(external)'
 
     def account(record):
@@ -533,9 +553,16 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
     allowed = roots.copy()
     if home:
         allowed.append(h)
+    resolved_allowed = {}
     def permitted(p):
         resolved = p.resolve()
-        return any(resolved == r.resolve() or r.resolve() in resolved.parents for r in allowed)
+        for r in allowed:
+            if r not in resolved_allowed:
+                resolved_allowed[r] = r.resolve()
+            boundary = resolved_allowed[r]
+            if resolved == boundary or boundary in resolved.parents:
+                return True
+        return False
     def classify(p, st, explicit=False):
         suffix = p.suffix.lower()
         is_model = suffix in catalog['model_suffixes'] and not any(x in ('site-packages', 'dist-packages') for x in p.parts)
@@ -692,17 +719,36 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
         if len(raw_excludes) > MAX_PROFILE_PATTERNS:
             notes.append(f'profile excludes truncated to {MAX_PROFILE_PATTERNS} patterns (had {len(raw_excludes)})')
         excludes = raw_excludes[:MAX_PROFILE_PATTERNS]
+        local_excludes = list(exclude)
+        ignore = root / '.shotenignore'
+        if ignore.exists() or ignore.is_symlink():
+            fd = os.open(ignore, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, 'rb') as fh:
+                if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                    raise ValueError('.shotenignore must be a regular file')
+                content = fh.read(PROFILE_MAX_BYTES + 1)
+            if len(content) > PROFILE_MAX_BYTES:
+                raise ValueError('.shotenignore too large')
+            local_excludes.extend(line.strip() for line in content.decode('utf-8').splitlines()
+                                  if line.strip() and not line.lstrip().startswith('#'))
+            notes.append(f'.shotenignore applied: {ignore}')
+        if len(local_excludes) > MAX_PROFILE_PATTERNS:
+            raise ValueError('at most 64 local exclusion patterns are supported')
+        for pattern in local_excludes:
+            if not isinstance(pattern, str) or pattern.strip().startswith('!') or glob_segments(pattern) is None:
+                raise ValueError('invalid exclusion glob (negation is unsupported; at most 8 wildcards)')
+        excludes += local_excludes
+        default_excludes = frozenset(DEFAULT_EXCLUDES)
         includes = [str(x).strip().rstrip('/') for x in (profile_data.get('include_scopes') or []) if str(x).strip()]
         cliffs = set()
 
+        prefix = str(root).rstrip(os.sep) + os.sep
         def relpath(p):
-            try:
-                return Path(p).relative_to(root).as_posix()
-            except ValueError:
-                return ''
+            path = str(p)
+            return path[len(prefix):].replace(os.sep, '/') if path.startswith(prefix) else ''
 
         def exclude_hit(rel):
-            return any(matches_glob(rel, pattern) for pattern in excludes)
+            return bool(default_excludes.intersection(rel.split('/'))) or any(matches_glob(rel, pattern) for pattern in excludes)
 
         def restricted(rel):
             if exclude_hit(rel):
@@ -722,8 +768,8 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             rel = relpath(p)
             if not rel:
                 return 'keep'
-            kind = tier1_kind(rel)
             if str(Path(p).parent) in cliffs:
+                kind = tier1_kind(rel)
                 if kind == 'surface':
                     profile_state['tier1_kept'].add(rel)
                     return 'keep'
@@ -737,6 +783,7 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             reason = restricted(rel)
             if not reason:
                 return 'keep'
+            kind = tier1_kind(rel)
             if kind == 'surface':
                 profile_state['tier1_kept'].add(rel)
                 return 'keep'

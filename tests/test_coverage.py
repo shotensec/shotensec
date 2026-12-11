@@ -91,7 +91,7 @@ class RepoSurface(unittest.TestCase):
         self.assertNotIn('"previous"', dumps(self.bundle))
 
     def test_catalog_version_bumped(self):
-        self.assertEqual(self.bundle['collector']['catalog_version'], '3')
+        self.assertEqual(self.bundle['collector']['catalog_version'], '4')
 
 
 class HomeSurface(unittest.TestCase):

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import shlex
 
 SCHEMA_VERSION = 1
 BUNDLE_LIMIT_BYTES = 64_000_000
@@ -56,6 +57,21 @@ class BundleLimitError(BundleError):
                          for i, (name, size) in enumerate(self.files, 1))
         lines.append('next step: narrow the scan with `--scope <subdir>` or add '
                      '`exclude_globs` to .shoten/profile.yaml')
+        patterns = [name for name, _ in self.folders if not name.startswith('(')]
+        if not patterns:
+            patterns = [str(name) for name, _ in self.files]
+            patterns = [str(name).removeprefix(str(root).rstrip('/') + '/')
+                        for name in patterns for root in self.roots
+                        if str(name).startswith(str(root).rstrip('/') + '/')]
+        if patterns and self.roots:
+            command = ['shoten', 'collect']
+            for root in self.roots:
+                command += ['--scope', str(root)]
+            for pattern in patterns:
+                command += ['--exclude', pattern]
+            command += ['--dry-run']
+            lines.append('retry locally (agent/config/skill surfaces remain protected):')
+            lines.append('  ' + shlex.join(command))
         return '\n'.join(lines)
 
 

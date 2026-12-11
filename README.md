@@ -9,11 +9,54 @@ PYTHONPATH=/absolute/path/to/shoten-collector python3 -B -m shotensec --scope /p
 PYTHONPATH=/absolute/path/to/shoten-collector python3 -B -m shotensec --scope /path/to/estate --out /path/outside/estate/bundle.json
 ```
 
-`--dry-run` prints exactly the bundle bytes and writes no bundle or history files. Normal mode creates one new file and refuses to overwrite an existing destination or put it inside the scan scope. Diagnostics go to stderr. Exit codes: 0 collected successfully; 2 input/collection error. Collection success says nothing about security findings.
+`--dry-run` prints exactly the bundle bytes and writes no files unless `--out` is also supplied. `--out` creates a private (0600) reusable bundle, refuses to overwrite an existing destination, and excludes that output path from the current collection if it is inside a scope. Diagnostics go to stderr. Exit codes: 0 collected successfully; 2 input/collection error. Collection success says nothing about security findings.
 
 Add `--home` or `--system` only for an authorized scope. `--home` reads supported harness configs (Claude Code/Desktop, Codex, Gemini/Antigravity, Cursor, Windsurf, Kiro, Amp, Zed, Continue, Goose, Aider, OpenCode, Pi, VS Code/Copilot, Cline, Roo), their skills, agents, commands, hooks, plugins and extensions, `~/.gitconfig`, extension identities and shell rc settings. Conversation transcripts and session logs are never read. `--system` records installed Python package metadata, supported runner versions, local listeners, process identity/environment key names and Docker port mappings. It runs fixed commands without a shell; it never launches a package from the scanned repository. Version probes receive no customer credential environment; Docker is forced to its local Unix socket. Platform/read failures remain visible in collection notes. Linux system observations have the most coverage; this is not a tested Windows/macOS release.
 
 Use `--tools-export <file>` for an operator-supplied MCP tool export and `--baseline <file>` for the previous scan or an intended deny policy. Nothing is fetched. A replacement public discovery catalog can be supplied with `--catalog <json>`; its fields match `CATALOG` in `shotensec/collect.py`. Catalogs contain discovery data, never commands, private floors or attack patterns. Remote catalog fetching awaits Phase 3.
+
+## Large repositories and reusable approval bundles (0.2.1)
+
+```bash
+# Offline: collect once, review the exact output, and keep it for approval.
+shoten --scope . --exclude 'research/archive/' --exclude 'audit-exports/**' --dry-run --out .shoten/review.json
+# After approval: upload that snapshot immediately, without walking or masking again.
+shoten scan --bundle .shoten/review.json --mode free --confirm-upload
+# Direct collection + scan supports the same repeatable exclusions.
+shoten scan --scope . --exclude 'audit-exports/**' --confirm-upload
+```
+
+Create `.shoten/` first for the example above (`mkdir -p .shoten`). A destination such as
+`--out bundle.json` also works. The save command prints an exact reuse command on stderr.
+A saved bundle is a snapshot: changes made after collection require a new bundle. `--bundle`
+validates the bounded JSON contract locally, then uploads it without refreshing it. It is
+mutually exclusive with `--scope`; `--exclude` and `--profile` require collection. History
+for a saved bundle defaults to its parent directory; override with `--history-root`.
+
+Each scope root may contain `.shotenignore`, with one exclusion glob per line; blank lines
+and lines beginning with `#` are ignored. Patterns use `/` separators, `*`/`?` within a path
+segment and `**` across segments. Slash-free patterns match any path component; `folder/`
+means that whole subtree. Paths with slashes are relative to each scope root. Negation (`!`)
+is unsupported. CLI plus ignore-file patterns are limited to 64 per scope, each with at most
+8 wildcard characters, and the ignore file is limited to 64 KiB. Existing profile exclusions
+still apply. `preview` accepts the same `--exclude` flags.
+
+Dependency/build/cache directories (`node_modules`, `.venv`, `venv`, `.git`, `__pycache__`,
+`dist`, `build`, and the existing catalog skips) retain their bounded metadata/config
+inspection. New default exclusions cover `vendor`, `nuclei-templates`, `.ruff_cache`, `.idea`,
+`coverage`, `.coverage`, `htmlcov`, `.nuxt`, and `.output`. The latter exclusions and custom
+patterns retain nested protected agent surfaces, including skills, MCP files and supported
+harness configuration. Restricted trees receive a bounded rescue walk; collection notes
+report when that bound prevents full inspection. Generic `research/` and `audit/` folders
+are not ignored automatically because they can contain real AI evidence: exclude archives
+explicitly. A size-limit failure lists the largest contributing folders/files seen before
+the stop and prints a shell-quoted `--exclude` retry command. The 64 MB cap remains in force.
+
+`POST /v1/scans` bodies larger than 1,000,000 serialized bytes are automatically gzip-compressed
+at level 1, with `Content-Encoding: gzip` and the original JSON content type. Smaller requests
+and other endpoints keep their existing wire format. Compression does not increase the
+uncompressed bundle limit or alter idempotency keys. Network upload time depends on the link;
+compression ratios and local timings are not an end-to-end latency guarantee.
 
 ## Evidence and privacy
 
