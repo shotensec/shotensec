@@ -55,11 +55,11 @@ def test_cross_file_and_path_scrub_still_masks_every_value(tmp_path):
 def test_exclude_ignore_defaults_and_protected_surfaces(tmp_path):
     write(tmp_path / '.shotenignore', '# local exclusions\naudit archive/\n*.log\n')
     for name in ('audit archive/report.md', 'a.log', 'extra/large.json',
-                 'vendor/library.py', 'nuclei-templates/large.yaml',
+                 'vendor/library.py', 'nuclei-templates/custom.yaml',
                  'node_modules/pkg/src.js', '.venv/lib/code.py', 'dist/app.js', 'build/a.py'):
         write(tmp_path / name)
     protected = ('AGENTS.md', '.codex/config.toml', 'extra/.agents/skills/a/SKILL.md',
-                 'vendor/agent/.mcp.json', 'nuclei-templates/skills/local/SKILL.md',
+                 'vendor/agent/.mcp.json',
                  'audit archive/.gemini/settings.json', 'extra/mcp_config.json',
                  'vendor/.config/opencode/opencode.json', 'vendor/.aiderignore',
                  'vendor/.pi/agent/mcp.json')
@@ -68,8 +68,9 @@ def test_exclude_ignore_defaults_and_protected_surfaces(tmp_path):
     result = paths(collect([tmp_path], exclude=['extra/'], progress=False), tmp_path)
     for name in protected:
         assert name in result
+    assert 'nuclei-templates/custom.yaml' in result
     for name in ('audit archive/report.md', 'a.log', 'extra/large.json',
-                 'vendor/library.py', 'nuclei-templates/large.yaml',
+                 'vendor/library.py',
                  'node_modules/pkg/src.js', '.venv/lib/code.py', 'dist/app.js', 'build/a.py'):
         assert name not in result
 
@@ -160,7 +161,7 @@ def test_gzip_scan_wire_payload_roundtrips(size, compressed):
     wire = gzip.decompress(request.data) if compressed else request.data
     assert json.loads(wire) == body
     assert request.get_header('Content-type') == 'application/json'
-    assert '0.2.1' in request.get_header('User-agent')
+    assert '0.2.2' in request.get_header('User-agent')
 
 
 def test_gzip_does_not_change_other_endpoints():
@@ -191,3 +192,41 @@ def test_assignment_prefilter_preserves_embedded_and_multiline_keys():
         assert value not in redacted
     text = 'ordinary = "some text"\nlabel: plain\n'
     assert Redactor().text(text)[0] == text
+
+
+def test_scan_report_url_derivation_and_cli_outputs(tmp_path, capsys):
+    assert cloud.scan_report_url('abc-123', {}) == 'https://www.shotensec.com/app#scans/abc-123'
+    assert cloud.scan_report_url('abc-123', {'SHOTEN_API_URL': 'https://api.staging.shotensec.com'}) == (
+        'https://www.staging.shotensec.com/app#scans/abc-123'
+    )
+    assert cloud.scan_report_url('abc-123', {'SHOTEN_DASHBOARD_URL': 'https://console.example.com/'}) == (
+        'https://console.example.com/app#scans/abc-123'
+    )
+    assert cloud.scan_report_url(None, {}) is None
+
+    write(tmp_path / 'AGENTS.md')
+    client = mock.Mock()
+    client.upload_scan.return_value = {'id': 'scan-42', 'status': 'completed', 'report': '# ok'}
+
+    with mock.patch('shotensec.cloud.Client', return_value=client):
+        assert cloud_main('scan', ['--scope', str(tmp_path), '--confirm-upload'], env={}) == 0
+    stdout, stderr = capsys.readouterr()
+    assert 'Report URL: https://www.shotensec.com/app#scans/scan-42' in stdout
+    assert 'scan scan-42: completed ->' in stderr
+
+    with mock.patch('shotensec.cloud.Client', return_value=client):
+        assert cloud_main('scan', ['--scope', str(tmp_path), '--history-root', str(tmp_path / 'h2'),
+                                  '--confirm-upload', '--json'], env={}) == 0
+    stdout, _ = capsys.readouterr()
+    parsed = json.loads(stdout)
+    assert parsed['id'] == 'scan-42'
+    assert parsed['report_url'] == 'https://www.shotensec.com/app#scans/scan-42'
+    assert 'report_folder' in parsed
+
+    client.upload_scan.return_value = {'id': 'scan-99', 'status': 'queued'}
+    with mock.patch('shotensec.cloud.Client', return_value=client):
+        assert cloud_main('scan', ['--scope', str(tmp_path), '--confirm-upload', '--no-wait'], env={}) == 0
+    stdout, stderr = capsys.readouterr()
+    parsed = json.loads(stdout)
+    assert parsed['report_url'] == 'https://www.shotensec.com/app#scans/scan-99'
+    assert 'Report URL: https://www.shotensec.com/app#scans/scan-99' in stderr
