@@ -43,8 +43,9 @@ still apply. `preview` accepts the same `--exclude` flags.
 
 Dependency/build/cache directories (`node_modules`, `.venv`, `venv`, `.git`, `__pycache__`,
 `dist`, `build`, and the existing catalog skips) retain their bounded metadata/config
-inspection. New default exclusions cover `vendor`, `nuclei-templates`, `.ruff_cache`, `.idea`,
-`coverage`, `.coverage`, `htmlcov`, `.nuxt`, and `.output`. The latter exclusions and custom
+inspection. New default exclusions cover `vendor`, `.ruff_cache`, `.idea`,
+`coverage`, `.coverage`, `htmlcov`, `.nuxt`, and `.output`. Repo-specific folders are not
+hardcoded as defaults; exclude them with `--exclude` or `.shotenignore`. The latter exclusions and custom
 patterns retain nested protected agent surfaces, including skills, MCP files and supported
 harness configuration. Restricted trees receive a bounded rescue walk; collection notes
 report when that bound prevents full inspection. Generic `research/` and `audit/` folders
@@ -73,7 +74,7 @@ Install from PyPI with `pip install shotensec` (Python 3.11+). Both `shotensec` 
 ```bash
 shotensec login            # OAuth device login: prints a code + URL, you approve in the dashboard
 shotensec whoami           # account, plan, credits and which credential is in use
-shotensec scan --scope . --confirm-upload [--mode free|full]   # collect, upload, wait, write .shoten/history/<UTC>/
+shotensec scan --scope . --confirm-upload [--mode free|full] [--json]   # collect, upload, wait, print Report URL, write .shoten/history/<UTC>/
 shotensec logout           # revoke the login on the server and delete local credentials
 ```
 
