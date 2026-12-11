@@ -154,7 +154,7 @@ PROFILE_KEYS = ('exclude_globs', 'include_scopes')
 # They decide what the AI system can do, so hiding them would blind the scan.
 # P0-3 (Run 6): the patterns are depth-agnostic, so a nested `packages/app/.claude/`
 # or `skills/evil/SKILL.md` is protected exactly like a root-level one.
-DEFAULT_EXCLUDES = ('vendor', 'nuclei-templates', '.ruff_cache', '.idea',
+DEFAULT_EXCLUDES = ('vendor', '.ruff_cache', '.idea',
                     'coverage', '.coverage', 'htmlcov', '.nuxt', '.output')
 
 TIER1_GLOBS = (

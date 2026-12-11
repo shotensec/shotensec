@@ -84,6 +84,7 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
                         help='required: you are authorized to scan this scope and to upload the masked bundle')
         ap.add_argument('--history-root', help='where to write .shoten/history (default: first scope)')
         ap.add_argument('--no-wait', action='store_true')
+        ap.add_argument('--json', action='store_true', help='print structured JSON result (including report_url)')
         ap.add_argument('--idempotency-key')
         ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
     if command == 'whoami':
@@ -134,11 +135,26 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
                 history_root = Path(a.scope[0]).expanduser()
             view = client.upload_scan(bundle, a.mode, wait=not a.no_wait,
                                       idempotency_key=a.idempotency_key)
+            report_url = view.get('report_url') or cloud.scan_report_url(view.get('id'), env=env)
             if a.no_wait:
-                print(json.dumps(view, sort_keys=True))
+                out_view = dict(view)
+                if report_url:
+                    out_view['report_url'] = report_url
+                print(json.dumps(out_view, sort_keys=True))
+                if not a.json and report_url:
+                    print(f"Report URL: {report_url}", file=sys.stderr)
                 return 0
             folder = cloud.write_history(Path(a.history_root).expanduser() if a.history_root else history_root, text, view)
-            print(f"scan {view['id']}: {view['status']} -> {folder}", file=sys.stderr)
+            if a.json:
+                out_view = dict(view)
+                if report_url:
+                    out_view['report_url'] = report_url
+                out_view['report_folder'] = str(folder)
+                print(json.dumps(out_view, sort_keys=True))
+            else:
+                print(f"scan {view['id']}: {view['status']} -> {folder}", file=sys.stderr)
+                if report_url:
+                    print(f"Report URL: {report_url}")
             return 0 if view['status'] == 'completed' else 3
         return 0
     except cloud.CloudError as e:

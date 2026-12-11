@@ -144,11 +144,13 @@ def tool_run_scan(args):
         bundle = collect([str(scope)], profile=profile, progress=False)
         text = dumps(bundle)
         view = client.upload_scan(json.loads(text), mode, wait=wait)
+        report_url = view.get('report_url') or cloud.scan_report_url(view.get('id'))
         result = {
             'uploaded': True,
             'scan_id': view.get('id'),
             'status': view.get('status'),
             'mode': mode,
+            'report_url': report_url,
             'privacy': summarize(bundle, text),
         }
         if wait:

@@ -31,6 +31,7 @@ from pathlib import Path
 from . import __version__
 
 DEFAULT_API = 'https://api.shotensec.com'
+DEFAULT_DASHBOARD = 'https://www.shotensec.com'
 CREDENTIALS = 'credentials.json'
 REFRESH_MARGIN = 60
 DEFAULT_TIMEOUT = 30
@@ -67,6 +68,36 @@ def api_base(env=None):
     if parsed.scheme != 'https' and not (parsed.scheme == 'http' and local):
         raise CloudError('insecure_api_url', 'SHOTEN_API_URL must use https (http only for localhost)')
     return base
+
+
+def dashboard_base(env=None):
+    env = os.environ if env is None else env
+    explicit = (env.get('SHOTEN_DASHBOARD_URL') or '').strip().rstrip('/')
+    if explicit:
+        parsed = urllib.parse.urlparse(explicit)
+        local = parsed.hostname in ('127.0.0.1', 'localhost', '::1')
+        if parsed.scheme != 'https' and not (parsed.scheme == 'http' and local):
+            raise CloudError('insecure_dashboard_url',
+                             'SHOTEN_DASHBOARD_URL must use https (http only for localhost)')
+        return explicit
+    base = api_base(env)
+    parsed = urllib.parse.urlparse(base)
+    host = parsed.hostname or ''
+    if host == 'api.shotensec.com':
+        return DEFAULT_DASHBOARD
+    if host.startswith('api.'):
+        netloc = f'www.{host[4:]}'
+        if parsed.port:
+            netloc = f'{netloc}:{parsed.port}'
+        return f'{parsed.scheme}://{netloc}'
+    return DEFAULT_DASHBOARD
+
+
+def scan_report_url(scan_id, env=None):
+    if not scan_id:
+        return None
+    encoded = urllib.parse.quote(str(scan_id), safe='')
+    return f'{dashboard_base(env)}/app#scans/{encoded}'
 
 
 def config_dir(env=None):
