@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import re
 import shlex
 
 SCHEMA_VERSION = 1
@@ -176,7 +177,11 @@ def validate(bundle):
     require(len(records) <= MAX_RECORDS, 'too many records')
     paths, ids = set(), set()
     for f in records:
-        shape(f, dict(id=str, path=str, kind=str, bytes=int, status=str, text=str, invalid_utf8=bool, credentials=list, model=dict))
+        optional = {'git_tracked', 'git_in_origin'}
+        shape({k: v for k, v in f.items() if k not in optional},
+              dict(id=str, path=str, kind=str, bytes=int, status=str, text=str, invalid_utf8=bool, credentials=list, model=dict))
+        for field in optional & f.keys():
+            require(type(f[field]) is bool, f'invalid type for {field}')
         require(f['path'].startswith('/') and '\x00' not in f['path'], 'invalid evidence path')
         require(f['path'] not in paths and f['id'] not in ids, 'duplicate evidence reference')
         require(f['id'] == hashlib.sha256(f['path'].encode()).hexdigest(), 'inconsistent evidence ID')
@@ -186,8 +191,17 @@ def validate(bundle):
         require(f['bytes'] >= 0, 'negative file size')
         require(f['status'] == 'read' or not f['text'], 'text in unread record')
         for c in f['credentials']:
-            shape(c, dict(line=int, label=str))
+            require(type(c) is dict, 'invalid credential record')
+            shape({k: v for k, v in c.items() if k not in ('fingerprint', 'role')},
+                  dict(line=int, label=str))
             require(c['line'] > 0, 'invalid credential location')
+            if 'fingerprint' in c:
+                require(type(c['fingerprint']) is str and
+                        re.fullmatch(r'[a-fA-F0-9]{16,64}', c['fingerprint']),
+                        'invalid credential fingerprint')
+            if 'role' in c:
+                require(c['label'] == 'jwt' and type(c['role']) is str and
+                        c['role'] in ('anon', 'service_role'), 'invalid credential role')
         m = f['model']
         if m:
             shape(m, dict(kind=str, zip_directory=bool, zip_prefix=int, archive_error=str, pickles=list, keras=list, templates=list, gguf_error=str, tensor_error=str, tensor_count=int, tensor_end=int, tensor_note=str, trailing=dict))
