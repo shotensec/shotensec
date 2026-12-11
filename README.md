@@ -1,6 +1,6 @@
 # Shoten collector
 
-`shotensec` is the open collector; its installed commands are `shotensec` and `shoten` (same entry point). It records masked evidence for the private Shoten engine. It contains no security findings, private rulepack, severity decisions or model calls. Collection is offline; only `login`/`whoami`/`logout`/`scan` talk to the Shoten API (the local MCP server reaches it only through `scan`). Licensed under Apache-2.0.
+`shotensec` is the open collector; its installed commands are `shotensec` and `shoten` (same entry point). It records masked evidence for the private Shoten engine. It contains no security findings, private rulepack, severity decisions or model calls. Evidence collection is offline. `login`/`status`/`whoami`/`logout`/`scan` talk to the Shoten API; a fresh login, or a logged-in `--dry-run`, also makes one best-effort, two-second account quota request so you can choose a scan mode (the local MCP server reaches it only through `scan`). Licensed under Apache-2.0.
 
 Python 3.11 or later; standard library at runtime. From this checkout:
 
@@ -15,7 +15,7 @@ Add `--home` or `--system` only for an authorized scope. `--home` reads supporte
 
 Use `--tools-export <file>` for an operator-supplied MCP tool export and `--baseline <file>` for the previous scan or an intended deny policy. Nothing is fetched. A replacement public discovery catalog can be supplied with `--catalog <json>`; its fields match `CATALOG` in `shotensec/collect.py`. Catalogs contain discovery data, never commands, private floors or attack patterns. Remote catalog fetching awaits Phase 3.
 
-## Large repositories and reusable approval bundles (0.2.1)
+## Large repositories and reusable approval bundles (0.2.1–0.2.3)
 
 ```bash
 # Offline: collect once, review the exact output, and keep it for approval.
@@ -30,8 +30,9 @@ Create `.shoten/` first for the example above (`mkdir -p .shoten`). A destinatio
 `--out bundle.json` also works. The save command prints an exact reuse command on stderr.
 A saved bundle is a snapshot: changes made after collection require a new bundle. `--bundle`
 validates the bounded JSON contract locally, then uploads it without refreshing it. It is
-mutually exclusive with `--scope`; `--exclude` and `--profile` require collection. History
-for a saved bundle defaults to its parent directory; override with `--history-root`.
+mutually exclusive with `--scope`; `--exclude` and `--profile` require collection. History for both scope and saved-bundle scans defaults to
+`$XDG_CACHE_HOME/shoten/history/` (or `~/.cache/shoten/history/`). The scanned tree
+receives no history/cache writes. An explicit `--history-root` overrides that location.
 
 Each scope root may contain `.shotenignore`, with one exclusion glob per line; blank lines
 and lines beginning with `#` are ignored. Patterns use `/` separators, `*`/`?` within a path
@@ -50,7 +51,12 @@ patterns retain nested protected agent surfaces, including skills, MCP files and
 harness configuration. Restricted trees receive a bounded rescue walk; collection notes
 report when that bound prevents full inspection. Generic `research/` and `audit/` folders
 are not ignored automatically because they can contain real AI evidence: exclude archives
-explicitly. A size-limit failure lists the largest contributing folders/files seen before
+explicitly. Collection packs protected agent/config/hook/launcher/secret metadata first, then source
+code/configs, then bulk docs/logs/archives. Bulk records are trimmed to the serialized
+64 MB ceiling with a count and top-folder note in `collection`. Git exposure records
+optionally include boolean `git_tracked` / `git_in_origin` from local index and
+`origin/HEAD` snapshots (not a live remote check); unavailable snapshots omit the field.
+No Git remote URLs are stored, and Git never fetches. A protected-tier size-limit failure lists the largest contributing folders/files seen before
 the stop and prints a shell-quoted `--exclude` retry command. The 64 MB cap remains in force.
 
 `POST /v1/scans` bodies larger than 1,000,000 serialized bytes are automatically gzip-compressed
@@ -67,14 +73,14 @@ Known secret files and symlinked paths are recorded without content reads, excep
 
 Privacy filtering masks recognized credential formats and sensitive assignments, headers, URLs and command arguments, including multiline assignments. Secret-shaped values are also removed from other outgoing strings. Generic code tokens are excluded. Secret-bearing path segments use stable digest labels so evidence references remain distinct and consistent. Credential locations remain available to the engine. Tests cover synthetic planted values and forbidden reads. This is pattern-based masking; it cannot establish that arbitrary unlabelled sensitive prose is safe to share. Inspect the dry-run before sharing any bundle. Limits or unreadable text are gaps, never a pass.
 
-Install from PyPI with `pip install shotensec` (Python 3.11+). Both `shotensec` and `shoten` commands are provided.
+Install from PyPI with `pip install shotensec` (Python 3.11+). Both `shotensec` and `shoten` commands are provided. `shoten scan` prints a clickable hosted Console `Report URL` in human output and includes `report_url` in `--json` / `--no-wait` output.
 
 ## Hosted account commands (private service, public access paused)
 
 ```bash
 shotensec login            # OAuth device login: prints a code + URL, you approve in the dashboard
-shotensec whoami           # account, plan, credits and which credential is in use
-shotensec scan --scope . --confirm-upload [--mode free|full] [--json]   # collect, upload, wait, print Report URL, write .shoten/history/<UTC>/
+shotensec status           # live plan, free scans remaining, paid credits (alias: whoami)
+shotensec scan --scope . --confirm-upload [--mode free|full]   # collect, upload, wait, print Report URL, write per-user cache history
 shotensec logout           # revoke the login on the server and delete local credentials
 ```
 
@@ -127,7 +133,7 @@ messages only. Four bounded tools, no generic file read:
 | `shoten_privacy_preview(scope, profile?)` | Same facts as `shoten preview`; no upload, no bundle text. |
 | `shoten_run_scan(scope, confirm_upload, mode?, profile?, wait?)` | Refuses unless `confirm_upload` is `true`; delegates to the CLI upload/poll path. |
 | `shoten_write_profile(scope, exclude_globs?, include_scopes?)` | Writes only `<scope>/.shoten/profile.yaml`; refuses symlinks, `..` and out-of-scope paths. |
-| `shoten_whoami()` | Account, plan, credits and credential source — never raw keys or tokens. |
+| `shoten_whoami()` | Account, plan, free scans remaining, credits and credential source — never raw keys or tokens. |
 
 Typical harness config (Claude Code `.mcp.json`, Pi `.pi/mcp.json`, or the equivalent):
 
