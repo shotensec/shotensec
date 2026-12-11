@@ -282,7 +282,8 @@ class ProfileWrite(unittest.TestCase):
         folders = {f['folder'] for f in facts['folders']}
         self.assertIn('src/', folders)
         self.assertNotIn('docs/', folders)
-        self.assertEqual(facts['totals']['secret_files_withheld'], 0)  # src/ only
+        # Secret presence is protected even when include_scopes selects src/.
+        self.assertEqual(facts['totals']['secret_files_withheld'], 2)
 
     def test_rejects_dotdot_include_scopes(self):
         response = call_tool('shoten_write_profile', scope=str(self.root),

@@ -87,8 +87,8 @@ def test_ignore_is_bounded_and_symlink_not_read(tmp_path):
 
 
 def test_budget_retry_command_is_shell_safe_and_usable(tmp_path):
-    write(tmp_path / "huge folder's" / 'a.txt', 'x' * 1000)
-    write(tmp_path / "huge folder's" / 'b.txt', 'x' * 1000)
+    write(tmp_path / "huge folder's" / 'a.py', 'x' * 1000)
+    write(tmp_path / "huge folder's" / 'b.py', 'x' * 1000)
     with pytest.raises(BundleLimitError) as error:
         collect([tmp_path], max_bundle_bytes=1500, progress=False)
     command = str(error.value).splitlines()[-1].strip()
@@ -97,7 +97,7 @@ def test_budget_retry_command_is_shell_safe_and_usable(tmp_path):
     assert "huge folder's/" in args
     result = paths(collect([tmp_path], exclude=[args[args.index('--exclude') + 1]],
                            max_bundle_bytes=1500, progress=False), tmp_path)
-    assert "huge folder's/a.txt" not in result
+    assert "huge folder's/a.py" not in result
 
 
 def test_dry_run_saves_exact_reusable_bundle_and_scan_never_collects(tmp_path, capsys):
@@ -161,7 +161,8 @@ def test_gzip_scan_wire_payload_roundtrips(size, compressed):
     wire = gzip.decompress(request.data) if compressed else request.data
     assert json.loads(wire) == body
     assert request.get_header('Content-type') == 'application/json'
-    assert '0.2.2' in request.get_header('User-agent')
+    from shotensec import __version__
+    assert __version__ in request.get_header('User-agent')
 
 
 def test_gzip_does_not_change_other_endpoints():

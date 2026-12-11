@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import __version__
 from . import bundle as bundle_module
-from .bundle import MAX_RECORDS, MAX_TEXT_BYTES, ByteBudget, dumps, human_bytes
+from .bundle import MAX_RECORDS, MAX_TEXT_BYTES, ByteBudget, human_bytes
 from .formats import sniff, pickle_walk, gguf_chat_templates, gguf_data_end
 from .privacy import Redactor, is_sample, mask_env_sample, secret_file
 
@@ -28,7 +28,7 @@ CATALOG = {
                       # 2026-12-08 coverage audit: Cursor rules, JSONC/JSON5 harness configs, shells, ini-style configs
                       '.mdc', '.jsonc', '.json5', '.zsh', '.fish', '.cfg', '.ini', '.conf',
                       # 2026-12-09 A3: chat templates and agent prompt files are instruction surface
-                      '.jinja', '.jinja2', '.prompt'],
+                      '.jinja', '.jinja2', '.j2', '.prompt', '.tsx', '.jsx', '.rs', '.go', '.rb', '.java', '.c', '.cpp', '.h', '.cs', '.php'],
     'text_names': ['.cursorrules', '.windsurfrules', '.gitattributes', 'CODEOWNERS', 'Makefile', 'justfile', 'config', 'attributes', 'Dockerfile',
                    # agent rule/mode files without a suffix, agent ignore files (they decide what the agent may read),
                    # Ollama Modelfile (TEMPLATE/SYSTEM = chat-template surface), Containerfile
@@ -170,7 +170,9 @@ TIER1_GLOBS = (
     '**/.claude/**', '**/.cursor/**', '**/.github/workflows/**', '**/.mcp.json',
     '**/CLAUDE.md', '**/AGENTS.md', '**/SKILL.md',
     '**/docker-compose*.yml', '**/docker-compose*.yaml', '**/compose*.yml',
-    '**/compose*.yaml', '**/templates/*.jinja', '**/templates/*.jinja2', '**/templates/*.j2',
+    '**/compose*.yaml', '**/hooks/**', '**/.husky/**', '**/.githooks/**',
+    '**/*.sh', '**/*director*.py', '**/*agent*.py', '**/*ceo*.py',
+    '**/*.prompt', '**/*.jinja', '**/*.jinja2', '**/*.j2', '**/templates/*.jinja', '**/templates/*.jinja2', '**/templates/*.j2',
 )
 # Path components that name a Tier-1 surface or an ancestor of one. A directory
 # carrying one of these may not be pruned. `..` never matches: the variants are
@@ -189,21 +191,107 @@ _TIER1_MARKERS = frozenset(TIER1_COMPONENTS) | frozenset(
     '.clineignore', '.rooignore', '.copilotignore', 'GEMINI.md'})
 
 
+# These are trusted, shipped discovery patterns, not user-supplied profile
+# globs. Match their suffixes once with a compiled union instead of allocating
+# a segment-DP matrix for every pattern on every file. Profile globs retain the
+# bounded DP matcher below (including its adversarial-pattern protections).
+def _tier1_pattern(pattern):
+    segments = pattern.split('/')
+    chunks = []
+    for i, segment in enumerate(segments):
+        if segment == '**':
+            chunks.append('.*' if i == len(segments) - 1 else '(?:[^/]+/)*')
+        else:
+            # fnmatch's wrapper is (?s:...)\Z; stars within a segment cannot
+            # cross a slash. Shipped patterns contain no question marks.
+            chunks.append(fnmatch.translate(segment)[4:-3].replace('.*', '[^/]*'))
+            if i < len(segments) - 1:
+                chunks.append('/')
+    return ''.join(chunks)
+
+
+_TIER1_PATTERN = re.compile('(?:' + '|'.join(_tier1_pattern(p) for p in TIER1_GLOBS) + r')\Z')
+
+
 def tier1_kind(rel):
     """'surface' for a Tier-1 agent surface, 'ancestor' for a folder that may hold one."""
-    rel = str(rel or '').strip('/')
-    if not rel:
+    p = rel if isinstance(rel, Path) else Path(str(rel or ''))
+    rel = p.as_posix().strip('/')
+    if not rel or rel == '.':
         return ''
-    parts = rel.split('/')
+    parts = p.parts
+    if (secret_file(p) or any('secrets' in part.lower() for part in parts)
+            or any(part in HOOK_DIRS for part in parts)
+            or p.name.lower().startswith('.env') or p.name.lower() == 'git-credentials'
+            or p.suffix.lower() in ('.sh', '.pem', '.prompt', '.jinja', '.jinja2', '.j2')
+            or (p.suffix.lower() == '.py' and any(x in p.name.lower() for x in ('director', 'agent', 'ceo')))):
+        return 'surface'
     if not any(part in _TIER1_MARKERS or part.startswith(TIER1_PREFIXES)
                or 'mcp' in part for part in parts):
         return ''
-    if any(matches_glob(rel, pattern) for pattern in TIER1_GLOBS):
+    if _TIER1_PATTERN.fullmatch(rel):
         return 'surface'
     for part in rel.split('/'):
         if part in TIER1_COMPONENTS or part.startswith(TIER1_PREFIXES):
             return 'ancestor'
     return ''
+
+
+SECRET_DIR_MAX_ENTRIES = 50
+
+
+def secret_directory(part):
+    return re.fullmatch(r'\.?[\w-]*secrets?', part, re.I) is not None
+
+
+def secret_container(path):
+    return any(secret_directory(part) for part in Path(path).parent.parts)
+
+
+def secret_metadata(path):
+    path = Path(path)
+    name = path.name.lower()
+    if secret_container(path):
+        # Public/documentation children remain withheld metadata, not secrets.
+        if name.startswith('readme') or path.suffix.lower() in ('.md', '.pub') or name == 'known_hosts':
+            return False
+        if (name in ('env', 'git-credentials', 'architect_vps')
+                or name.startswith('.env')
+                or fnmatch.fnmatch(name, '*secret*.json')
+                or fnmatch.fnmatch(name, 'token*.json')):
+            return True
+        return secret_file(Path(path.name))
+    return secret_file(path)
+
+
+def collection_tier(path):
+    """Protect executable/agent/secret surfaces even inside bulk folders."""
+    p = Path(path)
+    name = p.name.lower()
+    if tier1_kind(p):
+        return 1
+    if (p.suffix.lower() in ('.md', '.markdown', '.txt', '.log')
+            or any(part.lower() in ('context', 'backups', 'reports', 'vendor', 'vendored',
+                                     'node_modules', 'templates') for part in p.parts)):
+        return 3
+    return 2
+
+
+def git_names(root, args):
+    """Local filename plumbing only. Never inspect remote URLs or contact a remote."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_TERMINAL_PROMPT='0', GIT_OPTIONAL_LOCKS='0', GIT_NO_LAZY_FETCH='1')
+    try:
+        result = subprocess.run(
+            ['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
+             '-C', str(root), *args], env=env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8)
+        if result.returncode or len(result.stdout) > 16_000_000:
+            return None
+        return set(os.fsdecode(x) for x in result.stdout.split(b'\0') if x)
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def _unquote_scalar(value):
@@ -494,6 +582,10 @@ def model_facts(fh, suffix, size, redact, notes):
     return clean(out)
 
 
+class _TrimBulk(Exception):
+    """Internal constant-cost Tier-3 rejection; no contributor ranking."""
+
+
 def collect(scopes=(), home=False, system=False, baseline=None, tools_export=None, *, catalog=None, version_fn=None, command_fn=None,
             profile=None, exclude=(), max_bundle_bytes=None, progress=True, progress_stream=None,
             progress_every=1000, progress_interval=2.0):
@@ -505,6 +597,13 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
     h = Path.home()
     redact = Redactor()
     files, notes = {}, []
+    pending, trimmed, git_cache = {}, {}, {}
+    repo_cache, safe_parents, permitted_parents = {}, {}, {}
+    tiers = {}
+    bulk_exhausted = False
+    git_directories = {}
+    text_cache = {}
+    discovering = True
     sys = dict(packages=[], commands={}, environment={}, processes=[], git=[], extensions=[], startup_files=[])
     # Read the module attribute so a test or operator can patch the limit.
     limit = bundle_module.MAX_BUNDLE_BYTES if max_bundle_bytes is None else int(max_bundle_bytes)
@@ -549,6 +648,8 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             print(f"collecting: {progress_state['count']} records, {human_bytes(budget.total)}", file=stream)
             progress_state['last'] = now
         if budget.exceeded():
+            if tiers.get(record['path']) == 3:
+                raise _TrimBulk
             raise budget.error(roots)
     allowed = roots.copy()
     if home:
@@ -563,6 +664,33 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             if resolved == boundary or boundary in resolved.parents:
                 return True
         return False
+    def safe_parent(p):
+        key = str(p)
+        if key not in safe_parents:
+            safe_parents[key] = not p.is_symlink() and (p.parent == p or safe_parent(p.parent))
+        return safe_parents[key]
+
+    def repository(p):
+        key = str(p)
+        if key not in repo_cache:
+            marker = p / '.git'
+            if marker.exists() or marker.is_symlink():
+                repo_cache[key] = p
+            else:
+                repo_cache[key] = None if p.parent == p else repository(p.parent)
+        return repo_cache[key]
+
+    def permitted_file(p):
+        # Resolve each parent once; the leaf is opened with O_NOFOLLOW and its
+        # lstat must be regular before this check. Direct input files may be
+        # allowed separately from their containing directory.
+        if p in allowed:
+            return permitted(p)
+        parent = p.parent
+        if parent not in permitted_parents:
+            permitted_parents[parent] = permitted(parent)
+        return permitted_parents[parent]
+
     def classify(p, st, explicit=False):
         suffix = p.suffix.lower()
         is_model = suffix in catalog['model_suffixes'] and not any(x in ('site-packages', 'dist-packages') for x in p.parts)
@@ -572,8 +700,22 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                    or fnmatch.fnmatch(p.name.lower(), '*mcp*.json'))
         return is_model, is_text
 
+    def scope_path(p):
+        for root in sorted(allowed, key=lambda r: -len(str(r))):
+            if p.is_relative_to(root):
+                if p == root:
+                    return Path(p.name) if root in roots else p
+                relative = p.relative_to(root)
+                if secret_directory(root.name) or secret_file(Path(root.name) / '_child'):
+                    return Path(root.name) / relative
+                return relative
+        return p
+
+    def secret_dir(p):
+        return secret_directory(p.name) or secret_container(scope_path(p) / '_child') or secret_file(scope_path(p) / '_child')
+
     def _add_record(p, explicit=False, proc_alias=False):
-        p = Path(os.path.abspath(p))
+        p = Path(p)
         key = str(p)
         if key in files:
             return
@@ -586,20 +728,20 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
         try:
             st = p.lstat()
             f['bytes'] = st.st_size
-            if stat.S_ISLNK(st.st_mode) or not proc_alias and any(parent.is_symlink() for parent in p.parents):
+            if stat.S_ISLNK(st.st_mode) or not proc_alias and not safe_parent(p.parent):
                 f.update(kind='symlink', status='symlink'); notes.append(f'symlink not followed: {p}'); return
             if stat.S_ISDIR(st.st_mode):
                 f.update(kind='dir')
-                if secret_file(p):
-                    notes.append(f'secret directory not traversed; review presence: {p}')
+                if secret_dir(p):
+                    notes.append(f'secret directory: bounded child metadata collection: {p}')
                 return
             if not stat.S_ISREG(st.st_mode):
                 f['status'] = 'error'; return
-            if secret_file(p):
+            if secret_metadata(scope_path(p)):
                 f['status'] = 'secret'
                 # Local bounded inspection only; no .npmrc text goes on the wire.
                 # Missing/oversized/unreadable content remains unknown, never clean.
-                if p.name.lower() == '.npmrc' and permitted(p):
+                if p.name.lower() == '.npmrc' and not explicit and permitted(p):
                     fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
                     with os.fdopen(fd, 'rb') as fh:
                         if stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
@@ -614,15 +756,20 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                                         auth = True
                                 f['credentials'] = [dict(line=1, label='npmrc-auth-present' if auth else 'npmrc-auth-absent')]
                 return
-            if not permitted(p):
+            # Unknown children of secret directories stay metadata-only. Only
+            # the existing host-map exception may export locally redacted text.
+            if secret_container(scope_path(p)) and not fnmatch.fnmatch(p.name.lower(), '*mcp-hosts*.json'):
+                return
+            if not (permitted(p) if proc_alias else permitted_file(p)):
                 f['status'] = 'error'; return
             suffix = p.suffix.lower()
             is_model, is_text = classify(p, st, explicit)
-            # Reserve declared text bytes before reading, so a >64 MB repo fails
-            # fast instead of paying full read + redaction cost first.
+            # Reserve declared bytes before reading; bulk records can be skipped.
             if is_text and not is_model and st.st_size <= MAX_TEXT_BYTES:
                 budget.reserve(key, st.st_size, folder_label(key))
                 if budget.exceeded():
+                    if tiers.get(key) == 3:
+                        raise _TrimBulk
                     raise budget.error(roots)
             if not is_model and not is_text:
                 notes.append(f'unknown file contents not collected; review: {p}')
@@ -643,7 +790,22 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                     text = data.decode('utf-8')
                 except UnicodeDecodeError:
                     text = data.decode('utf-8', 'replace'); f['invalid_utf8'] = True
-                f['text'], f['credentials'] = redact.text(text)
+                if p.name == '.gitconfig' or (p.name == 'config' and p.parent.name in ('.git', 'git')):
+                    # Remote URLs are irrelevant evidence: omit their sections
+                    # entirely, even when credentials would otherwise be masked.
+                    kept, in_remote = [], False
+                    for line in text.splitlines(keepends=True):
+                        if line.lstrip().startswith('['):
+                            in_remote = bool(re.match(r'\s*\[remote(?:\s|\.)', line, re.I))
+                        if not in_remote:
+                            kept.append(line)
+                    text = ''.join(kept)
+                # Harness mirrors/backups often contain identical configs.
+                # Cache only digests and filtered results, never raw secrets.
+                digest = hashlib.sha256(text.encode('utf-8')).digest()
+                if digest not in text_cache:
+                    text_cache[digest] = redact.text(text)
+                f['text'], f['credentials'] = text_cache[digest]
                 if is_sample(p) and p.name.lower().startswith('.env.'):
                     # P0-2: an inert .env sample still lists real-looking defaults in
                     # the wild. Mask every KEY=VALUE that is not an obvious placeholder
@@ -654,20 +816,101 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             f['status'] = 'error'; notes.append(f'read error ({type(e).__name__}): {p}')
 
     def add(p, explicit=False, proc_alias=False):
-        key = str(Path(os.path.abspath(p)))
-        before = len(files)
-        _add_record(p, explicit, proc_alias)
-        if len(files) > before:
-            account(files[key])
+        nonlocal bulk_exhausted
+        key = os.path.abspath(p)
+        if discovering:
+            old = pending.get(key, (False, False))
+            pending[key] = (old[0] or explicit, old[1] or proc_alias)
+            return
+        if key in files:
+            return
+        tier = tiers.get(key) or (1 if explicit else collection_tier(key))
+        # Tier 3 is a deterministic path-ordered prefix. Once its remaining
+        # budget is exhausted, count the tail without opening or redacting it.
+        if tier == 3 and bulk_exhausted:
+            trimmed[key] = folder_label(key)
+            return
+        before_total, before_raw = budget.total, budget.raw_total
+        before_notes = len(notes)
+        try:
+            _add_record(key, explicit, proc_alias)
+            if key not in files:
+                return
+            f = files[key]
+            # Find the nearest repository, so nested repositories never inherit
+            # an outer repository's exposure verdict. Indirect worktrees are unknown.
+            parent = None if f['kind'] == 'symlink' else repository(Path(key).parent)
+            if parent is not None:
+                if parent not in git_cache:
+                    marker = parent / '.git'
+                    if marker.is_dir() and not marker.is_symlink():
+                        git_cache[parent] = (
+                            git_names(parent, ['ls-files', '-z']),
+                            git_names(parent, ['ls-tree', '-r', '--name-only', '-z', 'origin/HEAD']))
+                    else:
+                        git_cache[parent] = (None, None)
+                if parent not in git_directories:
+                    snapshots = []
+                    for names in git_cache[parent]:
+                        directories = set()
+                        for name in names or ():
+                            while '/' in name:
+                                name = name.rsplit('/', 1)[0]
+                                if name in directories:
+                                    break
+                                directories.add(name)
+                        snapshots.append(directories)
+                    git_directories[parent] = snapshots
+                tracked, origin = git_cache[parent]
+                rel = Path(key).relative_to(parent).as_posix()
+                for index, (field, names) in enumerate((('git_tracked', tracked), ('git_in_origin', origin))):
+                    if names is not None:
+                        f[field] = rel in names or (f['kind'] == 'dir' and rel in git_directories[parent][index])
+            account(f)
+        except (_TrimBulk, bundle_module.BundleLimitError):
+            if tier != 3:
+                raise
+            files.pop(key, None)
+            del notes[before_notes:]
+            budget.total, budget.raw_total = before_total, before_raw
+            budget.files.pop(key, None)
+            budget.labels.pop(key, None)
+            trimmed[key] = folder_label(key)
+            bulk_exhausted = True
+
+    def walk_secret(root):
+        # A single cap covers the entire subtree, including directories/symlinks.
+        # scandir is consumed lazily, so wide directories cannot bypass the cap.
+        seen = 0
+        stack = [root]
+        while stack:
+            current = stack.pop()
+            try:
+                with os.scandir(current) as entries:
+                    for entry in entries:
+                        if seen >= SECRET_DIR_MAX_ENTRIES or len(pending) >= MAX_RECORDS:
+                            notes.append(f'secret directory entry limit ({SECRET_DIR_MAX_ENTRIES}): {root}')
+                            return
+                        seen += 1
+                        child = Path(entry.path)
+                        add(child)
+                        if entry.is_dir(follow_symlinks=False) and entry.name not in catalog['skip_dirs']:
+                            stack.append(child)
+            except OSError as e:
+                notes.append(f'secret directory read error ({type(e).__name__}): {current}')
 
     def walk(root, profile_data=None):
         policy = filters(root, profile_data)
         add(root)
-        if not root.is_dir() or root.is_symlink() or secret_file(root):
+        if not root.is_dir() or root.is_symlink():
+            return
+        if secret_dir(root):
+            if secret_directory(root.name):
+                walk_secret(root)
             return
         rescue_seen, rescue_capped = 0, False
         for dp, dirs, names in os.walk(root, followlinks=False):
-            if len(files) >= MAX_RECORDS:
+            if len(pending) >= MAX_RECORDS:
                 notes.append('file limit reached; collection truncated'); return
             dirs.sort(); names.sort()
             current = Path(dp)
@@ -694,8 +937,12 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                         for pattern in ('*/package.json', '@*/*/package.json'):
                             for pj in sorted(child.glob(pattern)):
                                 add(pj.parent); add(pj)
+                if not child.is_symlink() and secret_dir(child):
+                    if secret_directory(child.name):
+                        walk_secret(child)
+                    continue
                 if (name in catalog['skip_dirs'] or name == 'node_modules'
-                        or child.is_symlink() or secret_file(child)):
+                        or child.is_symlink()):
                     continue
                 if verdict == 'cliff':
                     # P0-3 (Run 6): a restricted folder is walked, not pruned, so a
@@ -768,7 +1015,7 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             rel = relpath(p)
             if not rel:
                 return 'keep'
-            if str(Path(p).parent) in cliffs:
+            if str(p.parent) in cliffs:
                 kind = tier1_kind(rel)
                 if kind == 'surface':
                     profile_state['tier1_kept'].add(rel)
@@ -800,42 +1047,6 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
 
         return policy
 
-    def preflight(root, profile_data=None):
-        """Cheap size survey: fail before reading/redacting an oversized scope."""
-        if not root.is_dir() or root.is_symlink() or secret_file(root):
-            return
-        policy = filters(root, profile_data)
-        survey = ByteBudget(limit)
-        for dp, dirs, names in os.walk(root, followlinks=False):
-            current = Path(dp)
-            descend = []
-            for n in dirs:
-                child = current / n
-                if (n in catalog['skip_dirs'] or n == 'node_modules'
-                        or child.is_symlink() or secret_file(child)):
-                    continue
-                if policy(child, is_dir=True, record=False) == 'drop':
-                    continue
-                descend.append(n)
-            dirs[:] = descend
-            for n in names:
-                p = current / n
-                if policy(p, is_dir=False, record=False) == 'drop':
-                    continue
-                try:
-                    st = p.lstat()
-                except OSError:
-                    continue
-                if not stat.S_ISREG(st.st_mode) or secret_file(p):
-                    continue
-                is_model, is_text = classify(p, st)
-                if is_text and not is_model and st.st_size <= MAX_TEXT_BYTES:
-                    survey.reserve(str(p), st.st_size, folder_label(str(p)))
-                    if survey.exceeded():
-                        raise survey.error(roots)
-
-    for r in roots:
-        preflight(r, profiles.get(r, ({}, {}))[0])
     for r in roots:
         walk(r, profiles.get(r, ({}, {}))[0])
     if home:
@@ -916,6 +1127,14 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                     sys['processes'].append(dict(pid=pd.name, name=name, uid=uid, env_keys=keys, env_readable=readable))
                 except OSError:
                     continue
+    tools_path = ''
+    if tools_export:
+        p = Path(os.path.abspath(os.path.expanduser(str(tools_export))))
+        allowed.append(p); add(p, True); tools_path = str(p)
+    discovering = False
+    tiers = {key: 1 if flags[0] else collection_tier(key) for key, flags in pending.items()}
+    for key in sorted(pending, key=lambda key: (tiers[key], key)):
+        add(key, *pending[key])
     for root in roots:
         gitdir = root/'.git'
         gitconfig = files.get(str(gitdir/'config'), {}).get('text', '')
@@ -929,10 +1148,6 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                 path = Path(f['path'])
                 if path.name == 'settings.local.json' and root in path.parents:
                     sys['git'].append(dict(root=str(root),path=str(path),tracked=git_code(root,['ls-files','--error-unmatch',str(path)]),ignored=git_code(root,['check-ignore','-q',str(path)])))
-    tools_path = ''
-    if tools_export:
-        p = Path(os.path.abspath(os.path.expanduser(str(tools_export))))
-        allowed.append(p); add(p, True); tools_path = str(p)
     # Only relevant baseline fields; never forward a previous report or account data.
     if baseline is not None and not isinstance(baseline, dict):
         raise ValueError('baseline must be an object')
@@ -971,5 +1186,50 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
     # Paths can themselves contain a masked value; IDs always refer to the outgoing label.
     for f in bundle['files']:
         f['id'] = hashlib.sha256(f['path'].encode()).hexdigest()
-    dumps(bundle)
+    # Include envelope, JSON escaping, metadata and trim-note bytes in the hard
+    # ceiling. Raw text reservations alone cannot predict wire size.
+    candidates = sorted((f for f in bundle['files'] if collection_tier(f['path']) == 3
+                         and f['path'] != bundle['inputs']['tools_path']
+                         and f['path'] not in bundle['system']['startup_files']
+                         and f['path'] not in {g['path'] for g in bundle['system']['git']}),
+                        key=lambda f: f['path'], reverse=True)
+    def encoded_size():
+        return len((json.dumps(bundle, sort_keys=True, ensure_ascii=True,
+                               separators=(',', ':'), allow_nan=False) + '\n').encode())
+    trim_note = None
+    def update_trim_note():
+        nonlocal trim_note
+        if trim_note is not None:
+            bundle['collection'].remove(trim_note)
+        if trimmed:
+            counts = {}
+            for label in trimmed.values():
+                counts[label] = counts.get(label, 0) + 1
+            top = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:5]
+            trim_note = (f'Tier 3 trimmed to bundle byte budget: {len(trimmed)} record(s); '
+                         'top trimmed folders: ' + ', '.join(f'{k} ({v})' for k, v in top))
+            trim_note = redact.text(trim_note)[0]
+            bundle['collection'].append(trim_note)
+    update_trim_note()
+    size = encoded_size()
+    while size > limit and candidates:
+        saved, removed = 0, []
+        while candidates and saved < size - limit + 1024:
+            record = candidates.pop()
+            saved += len(json.dumps(record, sort_keys=True, ensure_ascii=True,
+                                    separators=(',', ':')).encode()) + 1
+            removed.append(record['path'])
+            trimmed[record['path']] = folder_label(record['path'])
+        removed = set(removed)
+        bundle['files'] = [f for f in bundle['files'] if f['path'] not in removed]
+        # Per-file notes are ancillary; omit them together with their evidence.
+        bundle['collection'] = [n for n in bundle['collection'] if n == trim_note or
+                                n.rsplit(': ', 1)[-1] not in removed]
+        update_trim_note()
+        size = encoded_size()
+    if size > limit:
+        raise budget.error(roots)
+    bundle_module.validate(bundle)
+    if size > bundle_module.MAX_BUNDLE_BYTES:
+        raise bundle_module.BundleError('bundle too large')
     return bundle

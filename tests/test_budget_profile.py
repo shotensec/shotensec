@@ -62,7 +62,7 @@ class Budget(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name) / 'repo'
-        write(root / 'docs' / 'a.txt', 'a' * 60_000)
+        write(root / 'docs' / 'a.py', 'a' * 60_000)
         write(root / 'src' / 'b.py', 'b' * 60_000)
         with self.assertRaises(BundleLimitError) as ctx:
             collect([str(root)], progress=False, max_bundle_bytes=100_000)

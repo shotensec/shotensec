@@ -16,14 +16,14 @@ from .collect import collect, tier1_kind
 from .bundle import BundleError, BundleLimitError, MAX_BUNDLE_BYTES, dumps, loads
 
 
-COMMANDS = ('login', 'whoami', 'logout', 'scan', 'collect', 'preview', 'skill', 'mcp-server')
+COMMANDS = ('login', 'whoami', 'status', 'logout', 'scan', 'collect', 'preview', 'skill', 'mcp-server')
 
 TOP_LEVEL_HELP = """usage: shoten <command> [options]
        shoten --scope <dir> [--dry-run | --out <file>]
 
 Commands:
   login     Sign in with the device flow (OAuth 2.0 device grant)
-  whoami    Show the signed-in account, plan and credits
+  status    Show live account quota (alias: whoami)
   logout    Revoke the session and remove local credentials
   scan      Collect evidence or reuse --bundle and upload (requires --confirm-upload)
   collect   Collect evidence only (same as the flag form below)
@@ -71,6 +71,8 @@ def main(argv=None):
 
 def cloud_main(command, argv, env=None, transport=None, sleep=None):
     from . import cloud
+    if command == 'status':
+        command = 'whoami'
     ap = argparse.ArgumentParser(prog=f'shotensec {command}')
     if command == 'login':
         ap.add_argument('--client-name', help='label shown on the approval page (ASCII, <=64)')
@@ -82,7 +84,7 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
         ap.add_argument('--mode', choices=('free', 'full'), default='free')
         ap.add_argument('--confirm-upload', action='store_true',
                         help='required: you are authorized to scan this scope and to upload the masked bundle')
-        ap.add_argument('--history-root', help='where to write .shoten/history (default: first scope)')
+        ap.add_argument('--history-root', help='explicit history root (default: per-user cache, outside the scanned tree)')
         ap.add_argument('--no-wait', action='store_true')
         ap.add_argument('--json', action='store_true', help='print structured JSON result (including report_url)')
         ap.add_argument('--idempotency-key')
@@ -102,8 +104,7 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
             if a.json:
                 print(json.dumps(info, sort_keys=True))
             else:
-                print(f"{info.get('email')}  plan={info.get('plan')}  credits={info.get('credits')}  "
-                      f"via {info.get('credential_source')}")
+                print(cloud.quota_summary(info))
         elif command == 'logout':
             result = client.logout()
             print(f"logged out (server: {result['server']}, local credentials removed: "
@@ -125,14 +126,12 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
                     raw = fh.read(MAX_BUNDLE_BYTES + 1)
                 bundle = loads(raw)
                 text = raw.decode('utf-8')
-                history_root = path.absolute().parent
             else:
                 for root in a.scope:
                     if not Path(root).expanduser().exists():
                         ap.error('scope not found')
                 bundle = collect(a.scope, profile=a.profile, exclude=a.exclude)
                 text = dumps(bundle)
-                history_root = Path(a.scope[0]).expanduser()
             view = client.upload_scan(bundle, a.mode, wait=not a.no_wait,
                                       idempotency_key=a.idempotency_key)
             report_url = view.get('report_url') or cloud.scan_report_url(view.get('id'), env=env)
@@ -144,7 +143,7 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
                 if not a.json and report_url:
                     print(f"Report URL: {report_url}", file=sys.stderr)
                 return 0
-            folder = cloud.write_history(Path(a.history_root).expanduser() if a.history_root else history_root, text, view)
+            folder = cloud.write_history(Path(a.history_root).expanduser() if a.history_root else None, text, view, env=env)
             if a.json:
                 out_view = dict(view)
                 if report_url:
@@ -288,17 +287,28 @@ def collect_main(argv=None):
                 exclusions.append(rel)
         text = dumps(collect(a.scope, a.home, a.system, baseline, a.tools_export, catalog=catalog,
                              profile=a.profile, exclude=exclusions))
+        quota = None
         if a.dry_run:
+            from . import cloud
+            quota = cloud.Client().print_quota_best_effort()
             sys.stdout.write(text)
         if a.out:
             # Private, exclusive creation; a rerun never overwrites an unseen bundle.
             fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 f.write(text)
-            if loads(out.read_bytes()) != loads(text):
+            # Exact byte equality verifies persistence without parsing and
+            # validating two additional 64 MB object graphs. dumps() above
+            # already validated the outgoing evidence contract.
+            if out.read_bytes() != text.encode('utf-8'):
                 raise ValueError('bundle write verification failed')
             print('Reuse without collection: ' + shlex.join([
-                'shoten', 'scan', '--bundle', str(out), '--mode', 'free', '--confirm-upload']),
+                'shoten', 'scan', '--bundle', str(out), '--mode',
+                ('free' if quota and type(quota.get('free_scans_remaining')) is int
+                 and quota['free_scans_remaining'] > 0 else
+                 'full' if quota and quota.get('plan') == 'full'
+                 and type(quota.get('credits')) is int and quota['credits'] > 0
+                 else '<check-live-quota>'), '--confirm-upload']),
                 file=sys.stderr)
         return 0
     except BundleLimitError as e:

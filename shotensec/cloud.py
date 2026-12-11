@@ -417,6 +417,7 @@ class Client:
             if status == 200:
                 creds = self._store(payload)
                 print(f"Logged in as {creds.get('email') or creds.get('account_id')}.", file=self.out)
+                self.print_quota_best_effort(token=creds['access_token'])
                 return creds
             error = payload.get('error')
             if error == 'authorization_pending':
@@ -438,6 +439,29 @@ class Client:
             raise _http_error(status, payload, 'whoami_failed')
         payload['credential_source'] = 'SHOTEN_API_KEY (environment)' if source == 'api_key' else 'shotensec login'
         return payload
+
+    def print_quota_best_effort(self, token=None):
+        """One short account request, no refresh, retries, or collection dependency."""
+        try:
+            if token is None:
+                token = self.env.get('SHOTEN_API_KEY')
+                if not token:
+                    creds = load_credentials(self.env)
+                    if not creds or creds.get('access_expires_at', 0) <= self.clock():
+                        return None
+                    token = creds.get('access_token')
+            if not token:
+                return None
+            status, info = self.call('GET', '/v1/account', token=token,
+                                     timeout=2, connect_timeout=2, retry_429=False)
+            if status != 200 or not isinstance(info, dict):
+                print('Account quota unavailable; run `shoten status` before choosing a scan mode.', file=self.out)
+                return None
+            print(quota_summary(info), file=self.out)
+            return info
+        except (CloudError, OSError, ValueError, TimeoutError):
+            print('Account quota unavailable; run `shoten status` before choosing a scan mode.', file=self.out)
+            return None
 
     def logout(self):
         creds = None
@@ -541,10 +565,26 @@ class Client:
             delay = min(delay * 2, 15)
 
 
-def write_history(root, bundle_text, view, receipt=None, clock=time.time):
-    """Write `.shoten/history/<UTC>/` exactly once per scan; never overwrite."""
+def quota_summary(info):
+    summary = (f"Account: {info.get('email') or info.get('account_id') or 'unknown'} | "
+               f"Plan: {info.get('plan', 'unknown')} | "
+               f"Free scans remaining: {info.get('free_scans_remaining', 'unknown')} | "
+               f"Paid credits: {info.get('credits', 'unknown')} (1 credit per full scan)")
+    if info.get('free_scans_remaining') == 0:
+        summary += ' | Free scan already used (use --mode full, 1 credit)'
+    return summary
+
+
+def write_history(root, bundle_text, view, receipt=None, clock=time.time, env=None):
+    """Write private per-user history exactly once per scan; never overwrite."""
     stamp = time.strftime('%Y-%m-%dT%H-%M-%SZ', time.gmtime(clock()))
-    folder = Path(root) / '.shoten' / 'history' / stamp
+    env = os.environ if env is None else env
+    # Explicit roots remain supported; defaults never derive from a scan scope.
+    history = (Path(root) / '.shoten' / 'history') if root is not None else (
+        Path(env.get('XDG_CACHE_HOME') or (Path.home() / '.cache')) / 'shoten' / 'history')
+    import uuid
+    _secure_dir(history)
+    folder = history / (stamp + '-' + uuid.uuid4().hex[:8])
     folder.mkdir(parents=True, exist_ok=False)
     os.chmod(folder, 0o700)
     for name, content in (('bundle.json', bundle_text),

@@ -1,5 +1,6 @@
 """Local privacy filtering. Does not assess security or load private rules."""
 import re
+import base64
 import json
 import hashlib
 import math
@@ -21,7 +22,7 @@ SECRET_SUFFIXES = {'.pem', '.key', '.p12', '.pfx'}
 SAMPLE_NAMES = frozenset({'.env.example', '.env.sample', '.env.template', '.mcp.json.sample'})
 # Families that stay hard-withheld regardless of suffix (`.netrc.sample`,
 # `rclone.conf.template`, `id_rsa.dist`, `deploy.pem.sample`, …).
-HARD_SECRET_PREFIXES = ('credentials', 'service-account', 'service_account', 'secrets.json',
+HARD_SECRET_PREFIXES = ('credentials.', 'service-account', 'service_account', 'secrets.json',
                         'auth.json', '.git-credentials', '.envrc',
                         '.netrc', '.npmrc', '.pypirc', 'rclone.conf', 'id_')
 NON_SECRET_NAMES = {
@@ -43,6 +44,8 @@ PATTERNS = [
     ('gitlab', r'\bglpat-[A-Za-z0-9_-]{20,}'),
     ('npm', r'\bnpm_[A-Za-z0-9]{36}\b'),
     ('google-api', r'AIza[0-9A-Za-z_-]{35}'),
+    ('perplexity', r'\bpplx-[A-Za-z0-9_-]{20,}'),
+    ('tavily', r'\btvly-[A-Za-z0-9_-]{20,}'),
     ('huggingface', r'hf_[A-Za-z0-9]{30,}'),
     ('private-key', r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)'),
 ]
@@ -56,6 +59,7 @@ PATTERN_HINTS = {
     'stripe': ('sk_live_', 'sk_test_', 'rk_live_', 'rk_test_', 'whsec_'),
     'jwt': ('eyJ',), 'gitlab': ('glpat-',), 'npm': ('npm_',),
     'google-api': ('AIza',), 'huggingface': ('hf_',),
+    'perplexity': ('pplx-',), 'tavily': ('tvly-',),
     'private-key': ('-----BEGIN ',),
 }
 
@@ -65,6 +69,7 @@ ASSIGN_START = re.compile(r'''(?<![\w.-])["']?[\w.-]+["']?\s*[:=]\s*''')
 FLAG_NAME = r'(?:' + KEY + r'|(?:key|pass|pwd|auth)(?![\w-]))'
 FLAG = re.compile(r'(?i)(--' + FLAG_NAME + r'(?:=|\s+))([^\s"\'`]+)')
 URL_AUTH = re.compile(r'(\b[a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/@]+)@')
+URL_QUERY_SECRET = re.compile(r'''(?i)([?&](?:[\w.-]*(?:api[-_]?key|token|secret|password)[\w.-]*|key)=)([^&#\s"'<>`]+)''')
 BEARER = re.compile(r'(?i)(\b(?:Bearer|Basic)\s+)([A-Za-z0-9._~+/-]+=*)')
 
 
@@ -113,6 +118,14 @@ def placeholder(value):
             or bool(re.fullmatch(r'(?i)(?:x{3,}|\*{3,}|\.{3,}|your[-_ ].*|changeme|redacted|example|placeholder)', v)))
 
 
+NON_CREDENTIAL_KEY = re.compile(r'(?i)(?:_PATH|_URL|_BASE|_EMAIL_ADDRESS|_USER_NAME|_USERNAME)["\']?\s*[:=]?\s*$')
+
+
+def credential_key(key):
+    """Privacy masking may hide config literals without claiming credentials."""
+    return not NON_CREDENTIAL_KEY.search(key)
+
+
 def keyed_secret(key, value):
     """True when `value`, assigned to the sensitive name `key`, must be masked."""
     v = value.strip()
@@ -153,6 +166,11 @@ ENV_BLOCK = re.compile(r'("env"\s*:\s*\{)([^{}]*)(\})')
 ENV_PAIR = re.compile(r'("[^"\\\n]+"\s*:\s*")((?:\\.|[^"\\])*)(")')
 
 MULTILINE = [(quote, re.compile(r'(?i)(?<![\w.-])([\"\']?' + KEY + r'[\"\']?\s*[:=]\s*' + re.escape(quote) + r')([\s\S]*?)(' + re.escape(quote) + r')')) for quote in ('"""', "'''")]
+# Necessary delimiters only: absence proves the costly key-aware regex cannot
+# match. Keep \s (including newlines), exactly as the full patterns do.
+MULTILINE_START = {quote: re.compile(r'[:=]\s*' + re.escape(quote)) for quote, _ in MULTILINE}
+YAML_BLOCK_START = re.compile(r':\s*[|>][-+]?[^\n]*\n')
+
 YAML_BLOCK = re.compile(r'(?im)^([ \t]*' + KEY + r'\s*:\s*[|>][-+]?[^\n]*\n)((?:[ \t]+[^\n]*(?:\n|$))+)')
 FLAG_ARRAY = re.compile(r'''(?i)(["']--''' + FLAG_NAME + r'''["']\s*,\s*")((?:\\.|[^"\\])*)(")''')
 BEARER_HINT = re.compile(r'(?i)bearer|basic')
@@ -251,6 +269,51 @@ def literal_pattern(secrets):
     return re.compile(''.join(output)) if words else None
 
 
+class _LiteralMatcher:
+    """Use C-level literal-prefix searches for large multi-prefix corpora.
+
+    One huge alternation with dozens of starting characters tests trie branches
+    at nearly every prose character. Separate first-character tries let re skip
+    directly to a literal prefix. A heap merges matches against the original
+    string, preserving leftmost/longest and non-cascading substitution.
+    """
+    def __init__(self, words):
+        self.all = literal_pattern(words)
+        groups = {}
+        for word in words:
+            if word:
+                groups.setdefault(word[0], []).append(word)
+        self.groups = [literal_pattern(group) for group in groups.values()] if len(words) >= 128 else []
+
+    def sub(self, replacement, text):
+        if not self.all:
+            return text
+        if len(text) < 8192 or len(self.groups) < 2:
+            return self.all.sub(replacement, text)
+        import heapq
+        heap = []
+        for index, pattern in enumerate(self.groups):
+            match = pattern.search(text)
+            if match:
+                heap.append((match.start(), index, match))
+        heapq.heapify(heap)
+        chunks, end = [], 0
+        while heap:
+            start, index, match = heapq.heappop(heap)
+            if start >= end:
+                chunks.extend((text[end:start], replacement(match) if callable(replacement) else match.expand(replacement)))
+                end = match.end()
+            # Overlapping candidates must be searched again from the selected
+            # match's end; finditer per group would silently lose some matches.
+            match = self.groups[index].search(text, end)
+            if match:
+                heapq.heappush(heap, (match.start(), index, match))
+        if not chunks:
+            return text
+        chunks.append(text[end:])
+        return ''.join(chunks)
+
+
 class Redactor:
     def __init__(self):
         self.values = set()
@@ -265,7 +328,7 @@ class Redactor:
                 self.keyed.add(v)
 
     def replacement(self, value):
-        if not value or value == '[MASKED:literal]' or value == '[MASK]' or re.fullmatch(r'\$\{[A-Za-z_][A-Za-z0-9_]*\}', value):
+        if not value or value == '[MASKED:literal]' or value == '[MASK]' or re.fullmatch(r'\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\}', value):
             return value
         if value not in self.values and value not in self.keyed and secret_literal(value):
             self.values.add(value)
@@ -281,6 +344,15 @@ class Redactor:
 
     def text(self, text):
         observations = []
+        original = text
+        def mask(value, label='literal', line=None, credential=True):
+            if credential and value and not placeholder(value):
+                if line is None:
+                    offset = original.find(value)
+                    line = original.count('\n', 0, max(0, offset)) + 1
+                observations.append(dict(line=line, label=label, fingerprint=hashlib.sha256(
+                    b'shoten-cred-v1:' + value.encode('utf-8')).hexdigest()))
+            return self.replacement(value)
         for label, rx in PATTERNS:
             if not any(hint in text for hint in PATTERN_HINTS[label]):
                 continue
@@ -289,12 +361,33 @@ class Redactor:
                 nonlocal line, previous
                 line += source.count('\n', previous, m.start())
                 previous = m.start()
-                observations.append({'line': line, 'label': label})
+                raw = m.group()
+                observation = {
+                    'line': line, 'label': label,
+                    'fingerprint': hashlib.sha256(b'shoten-cred-v1:' + raw.encode('utf-8')).hexdigest(),
+                }
+                # Unverified payload metadata only; never export other claims.
+                if label == 'jwt':
+                    payload = raw.split('.')[1]
+                    if len(payload) <= 16384:
+                        try:
+                            decoded = json.loads(base64.b64decode(
+                                payload + '=' * (-len(payload) % 4), altchars=b'-_', validate=True))
+                            role = decoded.get('role') if isinstance(decoded, dict) else None
+                            if type(role) is str and role in ('anon', 'service_role'):
+                                observation['role'] = role
+                        except (ValueError, UnicodeError, RecursionError):
+                            pass
+                observations.append(observation)
                 return self.replacement(m.group())
             text = rx.sub(mask_match, text)
+        # Query values must be isolated before assignment masking consumes a URL.
+        if '?' in text:
+            text = URL_QUERY_SECRET.sub(lambda m: m.group(1) + mask(
+                m.group(2), 'url-query', m.string.count('\n', 0, m.start()) + 1), text)
         bearer = bool(BEARER_HINT.search(text))
         if bearer:
-            text = BEARER.sub(lambda m: m.group(1) + self.replacement(m.group(2)), text)
+            text = BEARER.sub(lambda m: m.group(1) + mask(m.group(2)), text)
         def assignment(m):
             key = m.group(1).rstrip().rstrip(':=').rstrip().strip("\"'")
             if not SENSITIVE_KEY.fullmatch(key):
@@ -306,26 +399,26 @@ class Redactor:
             if not keyed_secret(m.group(1).rstrip(' \t:="\''), val):
                 return m.group(0)
             self.learn(val)
-            replacement = self.replacement(val)
+            replacement = mask(val, line=m.string.count('\n', 0, m.start()) + 1, credential=credential_key(key))
             if not quote and re.fullmatch(r'-?\d+(?:\.\d+)?|true|false|null', val):
                 replacement = '0' if val[0] in '-0123456789' else 'null'
             return m.group(1) + quote + replacement + quote
         # TOML/Python triple-quoted values and YAML block scalars need whole-value masking.
         for quote, multiline in MULTILINE:
-            if quote not in text:
+            if quote not in text or not MULTILINE_START[quote].search(text):
                 continue
-            text = multiline.sub(lambda m: m.group(1) + self.replacement(m.group(2)) + m.group(3), text)
+            text = multiline.sub(lambda m: m.group(1) + mask(m.group(2), credential=credential_key(m.group(1).split(':', 1)[0].split('=', 1)[0])) + m.group(3), text)
         def block(m):
             self.values.update(line.strip() for line in m.group(2).splitlines() if secret_literal(line.strip()))
             lines = m.group(2).splitlines(keepends=True)
             return m.group(1) + ''.join(re.match(r'[ \t]*', line).group() + '[MASKED:literal]' + ('\n' if line.endswith('\n') else '') for line in lines)
-        if ':' in text and ('|' in text or '>' in text):
+        if ':' in text and ('|' in text or '>' in text) and YAML_BLOCK_START.search(text):
             text = YAML_BLOCK.sub(block, text)
         def env_pair(m):
             if not env_secret(m.group(2)):
                 return m.group(0)
             self.learn(m.group(2))
-            return m.group(1) + self.replacement(m.group(2)) + m.group(3)
+            return m.group(1) + mask(m.group(2), credential=credential_key(m.group(1).split(':', 1)[0].strip('\"'))) + m.group(3)
         if '"env"' in text:
             text = ENV_BLOCK.sub(lambda m: m.group(1) + ENV_PAIR.sub(env_pair, m.group(2)) + m.group(3), text)
         # Locate assignment prefixes cheaply, then test only actual key names.
@@ -345,18 +438,18 @@ class Redactor:
             text = ''.join(parts) + text[end:]
         # JSON command arrays commonly place a flag and its secret in adjacent strings.
         if '--' in text:
-            text = FLAG_ARRAY.sub(lambda m: m.group(1) + self.replacement(m.group(2)) + m.group(3), text)
-            text = FLAG.sub(lambda m: m.group(1) + self.replacement(m.group(2)), text)
+            text = FLAG_ARRAY.sub(lambda m: m.group(1) + mask(m.group(2)) + m.group(3), text)
+            text = FLAG.sub(lambda m: m.group(1) + mask(m.group(2)), text)
         if '://' in text and '@' in text:
-            text = URL_AUTH.sub(lambda m: m.group(1) + self.replacement(m.group(2)) + '@', text)
+            text = URL_AUTH.sub(lambda m: m.group(1) + mask(m.group(2)) + '@', text)
         if bearer:
-            text = BEARER.sub(lambda m: m.group(1) + self.replacement(m.group(2)), text)
+            text = BEARER.sub(lambda m: m.group(1) + mask(m.group(2)), text)
         return text, observations
 
     def scrub(self, value):
         # Compile once per bundle, replace once per string. Never cascade masks.
         secrets = sorted({s for s in self.values if secret_literal(s)} | self.keyed, key=lambda s: (-len(s), s))
-        rx = literal_pattern(secrets)
+        rx = _LiteralMatcher(secrets) if secrets else None
         def path_label(text):
             # Distinct secrets must not collapse distinct evidence paths. Digest
             # labels also preserve parent/child and cross-record references.

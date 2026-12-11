@@ -154,7 +154,7 @@ def tool_run_scan(args):
             'privacy': summarize(bundle, text),
         }
         if wait:
-            folder = cloud.write_history(scope, text, view)
+            folder = cloud.write_history(None, text, view)
             result['report_folder'] = str(folder)
             report = view.get('report') or ''
             result['report'] = report if len(report) <= 200_000 else report[:200_000]
@@ -264,7 +264,7 @@ def tool_whoami(args):
         info = cloud.Client(out=sys.stderr).whoami()
     except cloud.CloudError as exc:
         raise ToolError(f'whoami failed: {exc.code}') from None
-    allowed = ('email', 'account_id', 'plan', 'credits', 'credential_source')
+    allowed = ('email', 'account_id', 'plan', 'credits', 'free_scans_remaining', 'credential_source')
     return {key: info[key] for key in allowed if key in info}
 
 
