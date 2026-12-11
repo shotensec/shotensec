@@ -1,0 +1,262 @@
+"""The shotensec / shoten CLI.
+
+Default (flag form, unchanged): write or preview one evidence bundle; never uploads.
+Subcommands: `login`, `whoami`, `logout` (device login, RFC 8628) and `scan`
+(collect + explicit upload with --confirm-upload). `collect` is an alias for the
+flag form.
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+from .collect import collect
+from .bundle import BundleError, BundleLimitError, dumps
+
+
+COMMANDS = ('login', 'whoami', 'logout', 'scan', 'collect', 'preview', 'skill', 'mcp-server')
+
+TOP_LEVEL_HELP = """usage: shoten <command> [options]
+       shoten --scope <dir> [--dry-run | --out <file>]
+
+Commands:
+  login     Sign in with the device flow (OAuth 2.0 device grant)
+  whoami    Show the signed-in account, plan and credits
+  logout    Revoke the session and remove local credentials
+  scan      Collect evidence and upload it (requires --confirm-upload)
+  collect   Collect evidence only (same as the flag form below)
+
+Customer kit (for coding agents):
+  preview     Plain-English privacy preview of what a scan would send
+  skill       Print the drop-in SKILL.md (--path shows where it is installed)
+  mcp-server  Local stdio MCP server for Claude Code, Codex, Cursor, Pi, OpenCode
+
+Collector options (flag form / `collect`):
+  --scope <dir>       folder to inspect (repeatable)
+  --home              include harness configuration under your home directory
+  --system            include installed packages, services and commands
+  --dry-run           print the exact bundle bytes and write no files
+  --out <file>        write the bundle here (required unless --dry-run)
+  --profile <file>    explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)
+
+Upload safety:
+  `scan` uploads nothing without --confirm-upload. Preview with
+  `shoten --scope . --dry-run` first.
+
+Run `shoten <command> --help` for command-specific options.
+"""
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in ('-h', '--help', 'help'):
+        sys.stdout.write(TOP_LEVEL_HELP)
+        return 0
+    if argv and argv[0] in COMMANDS:
+        command, rest = argv[0], argv[1:]
+        if command == 'collect':
+            return collect_main(rest)
+        if command == 'preview':
+            return preview_main(rest)
+        if command == 'skill':
+            return skill_main(rest)
+        if command == 'mcp-server':
+            return mcp_main(rest)
+        return cloud_main(command, rest)
+    return collect_main(argv)
+
+
+def cloud_main(command, argv, env=None, transport=None, sleep=None):
+    from . import cloud
+    ap = argparse.ArgumentParser(prog=f'shotensec {command}')
+    if command == 'login':
+        ap.add_argument('--client-name', help='label shown on the approval page (ASCII, <=64)')
+    if command == 'scan':
+        ap.add_argument('--scope', action='append', required=True)
+        ap.add_argument('--mode', choices=('free', 'full'), default='free')
+        ap.add_argument('--confirm-upload', action='store_true',
+                        help='required: you are authorized to scan this scope and to upload the masked bundle')
+        ap.add_argument('--history-root', help='where to write .shoten/history (default: first scope)')
+        ap.add_argument('--no-wait', action='store_true')
+        ap.add_argument('--idempotency-key')
+        ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
+    if command == 'whoami':
+        ap.add_argument('--json', action='store_true')
+    a = ap.parse_args(argv)
+    try:
+        kwargs = {}
+        if sleep is not None:
+            kwargs['sleep'] = sleep
+        client = cloud.Client(env=env, transport=transport, **kwargs)
+        if command == 'login':
+            client.login(a.client_name)
+        elif command == 'whoami':
+            info = client.whoami()
+            if a.json:
+                print(json.dumps(info, sort_keys=True))
+            else:
+                print(f"{info.get('email')}  plan={info.get('plan')}  credits={info.get('credits')}  "
+                      f"via {info.get('credential_source')}")
+        elif command == 'logout':
+            result = client.logout()
+            print(f"logged out (server: {result['server']}, local credentials removed: "
+                  f"{result['local_credentials_removed']})", file=sys.stderr)
+            if result['api_key_env_still_set']:
+                print('note: SHOTEN_API_KEY is still set in this environment', file=sys.stderr)
+        elif command == 'scan':
+            if not a.confirm_upload:
+                ap.error('--confirm-upload is required: nothing is uploaded without it '
+                         '(use `shotensec --scope ... --dry-run` to inspect the bundle first)')
+            for root in a.scope:
+                if not Path(root).expanduser().exists():
+                    ap.error('scope not found')
+            bundle = collect(a.scope, profile=a.profile)
+            text = dumps(bundle)
+            view = client.upload_scan(json.loads(text), a.mode, wait=not a.no_wait,
+                                      idempotency_key=a.idempotency_key)
+            if a.no_wait:
+                print(json.dumps(view, sort_keys=True))
+                return 0
+            folder = cloud.write_history(Path(a.history_root or a.scope[0]).expanduser(), text, view)
+            print(f"scan {view['id']}: {view['status']} -> {folder}", file=sys.stderr)
+            return 0 if view['status'] == 'completed' else 3
+        return 0
+    except cloud.CloudError as e:
+        print(f'{command} failed: {e}', file=sys.stderr)
+        return 2
+    except BundleLimitError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    except (OSError, ValueError, BundleError) as e:
+        print(f'{command} failed ({type(e).__name__})', file=sys.stderr)
+        return 2
+
+
+def skill_main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog='shotensec skill',
+        description='Print the customer SKILL.md your coding agent should read or install.')
+    ap.add_argument('--path', action='store_true', help='print the installed skill file path only')
+    ap.add_argument('--print', action='store_true', help='print the skill text (default)')
+    a = ap.parse_args(argv)
+    try:
+        from importlib.resources import files
+        resource = files('shotensec').joinpath('skills/shoten-scan/SKILL.md')
+        if a.path:
+            print(str(resource))
+        else:
+            print(resource.read_text(encoding='utf-8'))
+        return 0
+    except (FileNotFoundError, ModuleNotFoundError, OSError, TypeError):
+        print('customer skill not found in this installation', file=sys.stderr)
+        return 2
+
+
+def preview_main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog='shotensec preview',
+        description='Plain-English privacy preview of the exact scan payload. Uploads nothing.',
+        epilog='Run this before `shotensec scan`. Nothing is read from secret files and no '
+               'bundle text is printed unless you ask for --json (summary only).')
+    ap.add_argument('--scope', action='append', default=[])
+    ap.add_argument('--home', action='store_true')
+    ap.add_argument('--system', action='store_true')
+    ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
+    ap.add_argument('--json', action='store_true', help='print the structured summary instead of prose')
+    a = ap.parse_args(argv)
+    if not (a.scope or a.home or a.system):
+        ap.error('choose --scope, --home or --system')
+    try:
+        from .preview import plain_english, summarize
+        for root in a.scope:
+            if not Path(root).expanduser().exists():
+                ap.error('scope not found')
+        bundle = collect(a.scope, a.home, a.system, profile=a.profile)
+        facts = summarize(bundle, dumps(bundle))
+        if a.json:
+            print(json.dumps(facts, sort_keys=True))
+        else:
+            print(plain_english(facts))
+        return 0
+    except BundleLimitError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    except (OSError, ValueError, BundleError) as e:
+        print(f'preview failed ({type(e).__name__})', file=sys.stderr)
+        return 2
+
+
+def mcp_main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog='shotensec mcp-server',
+        description='Local stdio MCP server (newline-delimited JSON-RPC 2.0). '
+                    'Configure your coding agent to run this command.',
+        epilog='Tools: shoten_privacy_preview, shoten_run_scan, shoten_write_profile, shoten_whoami.')
+    ap.parse_args(argv)
+    from .mcp_server import serve
+    return serve()
+
+
+def collect_main(argv=None):
+    ap = argparse.ArgumentParser(
+        description='Collect masked Shoten evidence (offline; no security rules).',
+        epilog='Subcommands: login, whoami, logout, scan. Use --dry-run to preview the exact '
+               'bundle bytes without writing or uploading anything.')
+    ap.add_argument('--scope', action='append', default=[])
+    ap.add_argument('--home', action='store_true')
+    ap.add_argument('--system', action='store_true')
+    ap.add_argument('--baseline')
+    ap.add_argument('--tools-export')
+    ap.add_argument('--catalog', help='local replacement discovery catalog')
+    ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
+    ap.add_argument('--out', help='bundle JSON destination')
+    ap.add_argument('--dry-run', action='store_true', help='print exact bundle bytes; write no files')
+    a = ap.parse_args(argv)
+    if not (a.scope or a.home or a.system or a.tools_export):
+        ap.error('choose --scope, --home, --system or --tools-export')
+    if not a.dry_run and not a.out:
+        ap.error('--out required unless --dry-run')
+    try:
+        for root in a.scope:
+            if not Path(root).expanduser().exists():
+                ap.error('scope not found')
+        # Baselines are untrusted local inputs, and follow the same secret-file restriction.
+        from .privacy import secret_file
+        for name in (a.baseline, a.catalog):
+            if name and (secret_file(Path(name)) or Path(name).is_symlink() or any(p.is_symlink() for p in Path(name).absolute().parents)):
+                ap.error('refusing secret or symlink input')
+        import os
+        from .bundle import MAX_TEXT_BYTES
+        def local_json(name):
+            if not name:
+                return None
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, 'rb') as f:
+                text = f.read(MAX_TEXT_BYTES + 1)
+            if len(text) > MAX_TEXT_BYTES:
+                raise ValueError('input size limit')
+            return json.loads(text)
+        baseline, catalog = local_json(a.baseline), local_json(a.catalog)
+        text = dumps(collect(a.scope, a.home, a.system, baseline, a.tools_export, catalog=catalog,
+                             profile=a.profile))
+        if a.dry_run:
+            sys.stdout.write(text)
+        else:
+            out = Path(a.out).expanduser()
+            # Refuse destinations inside scan roots: reruns must not collect their prior output.
+            if any(out.resolve() == Path(r).expanduser().resolve() or Path(r).expanduser().resolve() in out.resolve().parents for r in a.scope):
+                ap.error('write the bundle outside the collection scope')
+            with out.open('x') as f:
+                f.write(text)
+        return 0
+    except BundleLimitError as e:
+        # Local-only actionable diagnostics; nothing is uploaded.
+        print(str(e), file=sys.stderr)
+        return 2
+    except (OSError, ValueError, BundleError) as e:
+        # Exception messages may contain customer data.
+        print(f'collection failed ({type(e).__name__})', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

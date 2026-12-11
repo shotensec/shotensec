@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shotensec"
+version = "0.2.0"
+description = "Offline, deterministic, locally masked AI estate evidence collector"
+license = "Apache-2.0"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.urls]
+Homepage = "https://shotensec.com"
+Repository = "https://github.com/shotensec/shotensec"
+Issues = "https://github.com/shotensec/shotensec/issues"
+
+[project.scripts]
+shoten = "shotensec.__main__:main"
+shotensec = "shotensec.__main__:main"
+
+[tool.setuptools]
+packages = ["shotensec"]
+
+[tool.setuptools.package-data]
+shotensec = ["skills/*/SKILL.md"]

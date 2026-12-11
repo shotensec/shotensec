@@ -1,0 +1,282 @@
+"""Local privacy filtering. Does not assess security or load private rules."""
+import re
+import json
+import hashlib
+import math
+from collections import Counter
+
+SECRET_NAMES = {
+    '.env', 'credentials', 'id_rsa', 'id_ed25519', 'id_ecdsa',
+    '.npmrc', '.pypirc', '.netrc',
+    'service-account.json', 'service_account.json',
+    '.git-credentials', 'credentials.json', '.credentials.json',
+    'secrets.json', 'auth.json', 'rclone.conf',
+    '.envrc',  # direnv: exported credentials; presence only
+}
+SECRET_SUFFIXES = {'.pem', '.key', '.p12', '.pfx'}
+# Inert templates are documentation, not live credentials. The exemption is
+# deliberately narrow (P0-2, Wave 3 audit): only these exact names are read as
+# text. A trailing `.sample`/`.dist`/`.template` never makes a known credential
+# file safe.
+SAMPLE_NAMES = frozenset({'.env.example', '.env.sample', '.env.template', '.mcp.json.sample'})
+# Families that stay hard-withheld regardless of suffix (`.netrc.sample`,
+# `rclone.conf.template`, `id_rsa.dist`, `deploy.pem.sample`, …).
+HARD_SECRET_PREFIXES = ('credentials', 'service-account', 'service_account', 'secrets.json',
+                        'auth.json', '.git-credentials', '.envrc',
+                        '.netrc', '.npmrc', '.pypirc', 'rclone.conf', 'id_')
+NON_SECRET_NAMES = {
+    'tokens.json', 'design-tokens.json', 'tokenizer.json',
+    'tokenizer_config.json', 'special_tokens_map.json',
+}
+KEY = (r'(?:[\w.-]*(?:api[-_]?key|secret|token|password|passwd|passphrase|private[-_]?key|access[-_]?key|'
+       r'credential|service[-_]?role|_sk(?![A-Za-z0-9]))[\w.-]*|authorization|cookie)')
+SENSITIVE_KEY = re.compile(KEY, re.I)
+PATTERNS = [
+    ('anthropic', r'sk-ant-[A-Za-z0-9_-]{20,}'),
+    ('openai', r'sk-(?:proj-)?[A-Za-z0-9_-]{20,}'),
+    ('github', r'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}'),
+    ('aws-access-key', r'(?:AKIA|ASIA)[0-9A-Z]{16}'),
+    ('slack', r'xox[a-z]-[A-Za-z0-9-]{10,}'),
+    ('slack-webhook', r'https://hooks\.slack\.com/services/[A-Za-z0-9_/-]{20,}'),
+    ('stripe', r'\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|\bwhsec_[A-Za-z0-9]{24,}'),
+    ('jwt', r'\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'),
+    ('gitlab', r'\bglpat-[A-Za-z0-9_-]{20,}'),
+    ('npm', r'\bnpm_[A-Za-z0-9]{36}\b'),
+    ('google-api', r'AIza[0-9A-Za-z_-]{35}'),
+    ('huggingface', r'hf_[A-Za-z0-9]{30,}'),
+    ('private-key', r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)'),
+]
+PATTERNS = [(label, re.compile(rx)) for label, rx in PATTERNS]
+ASSIGN = re.compile(r'''(?i)(?<![\w.-])(["']?''' + KEY + r'''["']?\s*[:=]\s*)(?:"((?:\\.|[^"\\\n])*)"|'([^'\n]*)'|((?![\[{])[^\s,;}\n"'`]+))''')
+# Bare --key/--pass/--pwd/--auth carry secrets in MCP server args too (F02).
+FLAG_NAME = r'(?:' + KEY + r'|(?:key|pass|pwd|auth)(?![\w-]))'
+FLAG = re.compile(r'(?i)(--' + FLAG_NAME + r'(?:=|\s+))([^\s"\'`]+)')
+URL_AUTH = re.compile(r'(\b[a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/@]+)@')
+BEARER = re.compile(r'(?i)(\b(?:Bearer|Basic)\s+)([A-Za-z0-9._~+/-]+=*)')
+
+
+# Values the bundle contract constrains; redaction may not rewrite them.
+PROTECTED_FIELDS = frozenset({'status', 'kind', 'schema_version', 'id'})
+PATH_FIELDS = frozenset({'path', 'root', 'roots', 'home_path', 'tools_path', 'startup_files', 'config'})
+
+
+def secret_literal(value):
+    # Assignment names are only hints: TypeScript types and identifiers are not secrets.
+    if any(rx.fullmatch(value) for _, rx in PATTERNS):
+        return True
+    if len(value) < 12:
+        return False
+    if value.startswith(('[MASK', '${')) or re.search(r'\s|[(){}<>]', value):
+        return False
+    counts = Counter(value)
+    entropy = -sum((n / len(value)) * math.log2(n / len(value)) for n in counts.values())
+    if re.fullmatch(r'[A-Za-z_][A-Za-z_.]*', value):
+        return len(value) >= 16 and value.islower() and entropy >= 3.8
+    # Hyphenated English labels (provider-key, oauth-refresh) are identifiers
+    # too. Require digits/symbols or a long opaque run, not separators alone.
+    opaque_run = len(value) >= 20 and bool(re.search(r'([A-Za-z0-9])\1{7,}', value))
+    shaped = bool(re.search(r'\d|[^A-Za-z0-9_.-]', value)) or opaque_run
+    return bool(re.search(r'[A-Za-z]', value)) and shaped and (entropy >= 3 or opaque_run)
+
+
+
+# F02: under a sensitive key, length/entropy are not evidence of safety. A short
+# password ("Summer2024!") or an all-letter passphrase is still a secret. Only
+# type/keyword words, placeholders, paths/URLs and code references are spared.
+CODE_WORDS = frozenset('''
+string str number int integer float bool boolean true false null none nil undefined any
+unknown object array list dict map bytes buffer void read write type schema value data
+error optional required secret password token key auth bearer basic oauth jwt env
+'''.split())
+PASSWORD_KEY = re.compile(r'(?i)pass(?:word|wd|phrase)?(?![a-z])|pwd|secret|private[-_]?key|'
+                          r'service[-_]?role|credential|_sk(?![a-z0-9])')
+NAME_KEY = re.compile(r'(?i)(?:name|ref|file|path|id|type|class|mode|source|provider|url|uri|header|'
+                      r'length|len|count|policy|env|var|field|kind|format|min|max)["\']?\s*$')
+
+
+def placeholder(value):
+    v = value.strip()
+    return (not v or v.startswith(('[MASK', '${', '$(', '{{', '<', '%')) or bool(re.fullmatch(r'\$[A-Z_][A-Z0-9_]*', v))
+            or bool(re.fullmatch(r'(?i)(?:x{3,}|\*{3,}|\.{3,}|your[-_ ].*|changeme|redacted|example|placeholder)', v)))
+
+
+def keyed_secret(key, value):
+    """True when `value`, assigned to the sensitive name `key`, must be masked."""
+    v = value.strip()
+    if placeholder(v):
+        return False
+    if any(rx.fullmatch(v) for _, rx in PATTERNS):
+        return True
+    if v.startswith(('/', '~', './', '../', 'http://', 'https://', 'process.env', 'os.environ', 'env.')):
+        return False   # paths/URLs; credentials inside URLs are masked by URL_AUTH
+    if secret_literal(v):
+        return True
+    if v.lower() in CODE_WORDS or re.search(r'[\s(){}<>\[\]]', v):
+        return False
+    if re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+', v):   # dotted code reference
+        return False
+    if PASSWORD_KEY.search(key) and not NAME_KEY.search(key):
+        return len(v) >= 6 and not re.fullmatch(r'[a-z]+(?:_[a-z]+)+', v)
+    return len(v) >= 8 and bool(re.search(r'\d', v)) and bool(re.search(r'[A-Za-z]', v))
+
+
+def env_secret(value):
+    """Values inside an MCP/tool `env` object are secret unless plainly not (F02)."""
+    v = value.strip()
+    if placeholder(v):
+        return False
+    if secret_literal(v):
+        return True
+    if v.lower() in CODE_WORDS or re.fullmatch(r'-?\d+(?:\.\d+)?', v):
+        return False
+    if re.match(r'(?:/|~|\./|\.\./|[A-Za-z]:\\)', v) or re.fullmatch(r'[a-z][a-z0-9+.-]*://[^\s@]+', v):
+        return False
+    if re.fullmatch(r'[A-Za-z0-9.-]+:\d{2,5}', v) or re.fullmatch(r'[a-z][a-z._-]*', v):
+        return False
+    return len(v) >= 8 and bool(re.search(r'[A-Z]|\d', v)) and not re.search(r'\s', v)
+
+
+ENV_BLOCK = re.compile(r'("env"\s*:\s*\{)([^{}]*)(\})')
+ENV_PAIR = re.compile(r'("[^"\\\n]+"\s*:\s*")((?:\\.|[^"\\])*)(")')
+
+
+def is_sample(path):
+    """True only for a whitelisted inert template (`.env.sample`, `.mcp.json.sample`)."""
+    return path.name.lower() in SAMPLE_NAMES
+
+
+def mask_env_sample(text):
+    """Whole-value masking for every KEY=VALUE line of an inert `.env.*` sample.
+
+    Key names are ignored on purpose: `DB_PASS`, `REDIS_AUTH` and a bare `_KEY`
+    all carry secrets, and the shape redactor only knows provider prefixes.
+    """
+    out = []
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip('\r\n')
+        eol = line[len(body):]
+        stripped = body.lstrip()
+        if not stripped or stripped.startswith('#') or '=' not in body:
+            out.append(line)
+            continue
+        key, sep, value = body.partition('=')
+        raw = value.strip().strip('"\'')
+        if raw and not placeholder(raw):
+            quote = '"' if value.lstrip().startswith('"') else "'" if value.lstrip().startswith("'") else ''
+            out.append(f'{key}{sep}{quote}[MASKED:literal]{quote}{eol}')
+        else:
+            out.append(line)
+    return ''.join(out)
+
+
+def secret_file(path):
+    n = path.name.lower()
+    if any(x in ('.private', '.ssh', '.aws', '.gnupg', '.kube') for x in path.parts):
+        return True
+    if n in NON_SECRET_NAMES:
+        return False
+    if n == 'config.json' and path.parent.name == '.docker' or n == 'hosts.yml' and path.parent.name == 'gh':
+        return True
+    # A sample/dist/template suffix must never launder a known credential file.
+    if n.startswith(HARD_SECRET_PREFIXES) or '.pem.' in n or '.key.' in n \
+            or path.suffix.lower() in SECRET_SUFFIXES:
+        return True
+    if is_sample(path):
+        return False
+    return n in SECRET_NAMES or n.startswith('.env.') or path.suffix.lower() in SECRET_SUFFIXES
+
+
+class Redactor:
+    def __init__(self):
+        self.values = set()
+        self.keyed = set()   # secrets known only from their key name (F02); scrubbed bundle-wide
+
+    def learn(self, value):
+        v = value.strip()
+        if len(v) >= 8 and not secret_literal(v):
+            self.keyed.add(v)
+
+    def replacement(self, value):
+        if not value or value == '[MASKED:literal]' or value == '[MASK]' or re.fullmatch(r'\$\{[A-Za-z_][A-Za-z0-9_]*\}', value):
+            return value
+        if secret_literal(value):
+            self.values.add(value)
+        try:
+            decoded = json.loads('"' + value + '"')
+            if isinstance(decoded, str) and secret_literal(decoded):
+                self.values.add(decoded)
+        except ValueError:
+            pass
+        # Preserve multiline positions and the old >8-character literal check.
+        marker = '[MASKED:literal]' if len(value) > 8 else '[MASK]'
+        return marker + '\n' * value.count('\n')
+
+    def text(self, text):
+        observations = []
+        for label, rx in PATTERNS:
+            for m in rx.finditer(text):
+                observations.append({'line': text.count('\n', 0, m.start()) + 1, 'label': label})
+            text = rx.sub(lambda m: self.replacement(m.group()), text)
+        text = BEARER.sub(lambda m: m.group(1) + self.replacement(m.group(2)), text)
+        def assignment(m):
+            val = next((v for v in m.groups()[1:] if v is not None), '')
+            quote = '"' if m.group(2) is not None else "'" if m.group(3) is not None else ''
+            if not quote and val in ('|','>','|-','|+','>-','>+'):
+                return m.group(0)
+            if not keyed_secret(m.group(1).rstrip(' \t:="\''), val):
+                return m.group(0)
+            self.learn(val)
+            replacement = self.replacement(val)
+            if not quote and re.fullmatch(r'-?\d+(?:\.\d+)?|true|false|null', val):
+                replacement = '0' if val[0] in '-0123456789' else 'null'
+            return m.group(1) + quote + replacement + quote
+        # TOML/Python triple-quoted values and YAML block scalars need whole-value masking.
+        for quote in ('"""', "'''"):
+            multiline = re.compile(r'(?i)(?<![\w.-])([\"\']?' + KEY + r'[\"\']?\s*[:=]\s*' + re.escape(quote) + r')([\s\S]*?)(' + re.escape(quote) + r')')
+            text = multiline.sub(lambda m: m.group(1) + self.replacement(m.group(2)) + m.group(3), text)
+        yaml_block = re.compile(r'(?im)^([ \t]*' + KEY + r'\s*:\s*[|>][-+]?[^\n]*\n)((?:[ \t]+[^\n]*(?:\n|$))+)')
+        def block(m):
+            self.values.update(line.strip() for line in m.group(2).splitlines() if secret_literal(line.strip()))
+            lines = m.group(2).splitlines(keepends=True)
+            return m.group(1) + ''.join(re.match(r'[ \t]*', line).group() + '[MASKED:literal]' + ('\n' if line.endswith('\n') else '') for line in lines)
+        text = yaml_block.sub(block, text)
+        def env_pair(m):
+            if not env_secret(m.group(2)):
+                return m.group(0)
+            self.learn(m.group(2))
+            return m.group(1) + self.replacement(m.group(2)) + m.group(3)
+        text = ENV_BLOCK.sub(lambda m: m.group(1) + ENV_PAIR.sub(env_pair, m.group(2)) + m.group(3), text)
+        text = ASSIGN.sub(assignment, text)
+        # JSON command arrays commonly place a flag and its secret in adjacent strings.
+        flag_array = re.compile(r'''(?i)(["']--''' + FLAG_NAME + r'''["']\s*,\s*")((?:\\.|[^"\\])*)(")''')
+        text = flag_array.sub(lambda m: m.group(1) + self.replacement(m.group(2)) + m.group(3), text)
+        text = FLAG.sub(lambda m: m.group(1) + self.replacement(m.group(2)), text)
+        text = URL_AUTH.sub(lambda m: m.group(1) + self.replacement(m.group(2)) + '@', text)
+        text = BEARER.sub(lambda m: m.group(1) + self.replacement(m.group(2)), text)
+        return text, observations
+
+    def scrub(self, value):
+        # Compile once per bundle, replace once per string. Never cascade masks.
+        secrets = sorted({s for s in self.values if secret_literal(s)} | self.keyed, key=lambda s: (-len(s), s))
+        rx = re.compile('|'.join(re.escape(s) for s in secrets)) if secrets else None
+        def path_label(text):
+            # Distinct secrets must not collapse distinct evidence paths. Digest
+            # labels also preserve parent/child and cross-record references.
+            def marker(m):
+                return '[MASKED:path-' + hashlib.sha256(m.group().encode()).hexdigest() + ']'
+            if rx:
+                text = rx.sub(marker, text)
+            for _, pattern in PATTERNS:
+                text = pattern.sub(marker, text)
+            return text
+        def walk(v, field=''):
+            if isinstance(v, str):
+                if field in PATH_FIELDS:
+                    return path_label(v)
+                return rx.sub('[MASKED:literal]', v) if rx else v
+            if isinstance(v, list):
+                return [walk(x, field) for x in v]
+            if isinstance(v, dict):
+                return {k: (x if k in PROTECTED_FIELDS else walk(x, k)) for k, x in v.items()}
+            return v
+        return walk(value)

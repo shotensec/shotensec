@@ -1,0 +1,928 @@
+"""Read local evidence without evaluating security rules. Offline and stdlib only."""
+import fnmatch
+import hashlib
+import importlib.metadata as metadata
+import json
+import os
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import sys as _sys
+import time
+from pathlib import Path
+
+from . import __version__
+from . import bundle as bundle_module
+from .bundle import MAX_RECORDS, MAX_TEXT_BYTES, ByteBudget, dumps, human_bytes
+from .formats import sniff, pickle_walk, gguf_chat_templates, gguf_data_end
+from .privacy import Redactor, is_sample, mask_env_sample, secret_file
+
+# Public discovery data, independent of the private rulepack.
+CATALOG = {
+    'version': '3',
+    # `.shoten` holds this tool's own history/bundles: never re-collect it.
+    'skip_dirs': ['.git', '__pycache__', '.venv', 'venv', '.mypy_cache', '.pytest_cache', '.tox', 'dist', 'build', '.next', '.cache', '.shoten'],
+    'text_suffixes': ['.json', '.toml', '.yaml', '.yml', '.py', '.ipynb', '.md', '.markdown', '.txt', '.sh', '.bash', '.ps1', '.js', '.mjs', '.cjs', '.ts', '.tf', '.hcl', '.pth',
+                      # 2026-12-08 coverage audit: Cursor rules, JSONC/JSON5 harness configs, shells, ini-style configs
+                      '.mdc', '.jsonc', '.json5', '.zsh', '.fish', '.cfg', '.ini', '.conf',
+                      # 2026-12-09 A3: chat templates and agent prompt files are instruction surface
+                      '.jinja', '.jinja2', '.prompt'],
+    'text_names': ['.cursorrules', '.windsurfrules', '.gitattributes', 'CODEOWNERS', 'Makefile', 'justfile', 'config', 'attributes', 'Dockerfile',
+                   # agent rule/mode files without a suffix, agent ignore files (they decide what the agent may read),
+                   # Ollama Modelfile (TEMPLATE/SYSTEM = chat-template surface), Containerfile
+                   '.clinerules', '.roomodes', '.goosehints', '.aiderignore', '.cursorignore', '.codeiumignore',
+                   '.geminiignore', '.clineignore', '.rooignore', '.copilotignore', 'Modelfile', 'Containerfile',
+                   # agent ignore files that decide what the agent may read
+                   '.gitignore'],
+    'model_suffixes': ['.bin', '.pt', '.pth', '.ckpt', '.pkl', '.pickle', '.safetensors', '.gguf', '.onnx', '.joblib', '.dill', '.mar', '.npy', '.h5', '.keras', '.tar'],
+    'process_names': ['ollama', 'vllm', 'sglang', 'llama-server', 'litellm', 'lmdeploy', 'lms'],
+}
+MAX_MODEL_READ = 64_000_000
+# Executable hook scripts usually have no suffix; their parent folder says what they are.
+HOOK_DIRS = ('hooks', '.husky', '.githooks')
+
+# --home: per-user harness configuration (public discovery data). Files are read
+# as text; directories are walked with the normal skip/secret/symlink rules.
+# Conversation transcripts/session logs (~/.claude/projects, ~/.codex/sessions …)
+# are deliberately NOT listed: they are private content, not configuration.
+HOME_FILES = (
+    # Claude Code / Claude Desktop
+    '.claude/settings.json', '.claude/settings.local.json', '.claude.json', '.claude/CLAUDE.md',
+    '.claude/plugins/known_marketplaces.json', '.claude/plugins/installed_plugins.json',
+    '.config/Claude/claude_desktop_config.json',
+    'Library/Application Support/Claude/claude_desktop_config.json',
+    'AppData/Roaming/Claude/claude_desktop_config.json',
+    # Codex
+    '.codex/config.toml', '.codex/AGENTS.md', '.codex/hooks.json',
+    # Gemini CLI / Antigravity
+    '.gemini/settings.json', '.gemini/GEMINI.md', '.gemini/config/mcp_config.json', '.gemini/antigravity/mcp_config.json',
+    # Cursor / Windsurf / Kiro / Amp / Zed / Continue / Goose / Aider / OpenCode / Pi
+    '.cursor/mcp.json', '.codeium/windsurf/mcp_config.json', '.codeium/windsurf/memories/global_rules.md',
+    '.kiro/settings/mcp.json', '.config/amp/settings.json', '.config/zed/settings.json',
+    '.continue/config.json', '.continue/config.yaml', '.config/goose/config.yaml', '.aider.conf.yml',
+    '.config/opencode/opencode.json', '.config/opencode/opencode.jsonc', '.config/opencode/AGENTS.md',
+    '.pi/settings.json', '.pi/agent/settings.json', '.pi/agent/mcp.json', '.pi/agent/AGENTS.md',
+    # VS Code (Copilot agent mode MCP + settings), Linux / macOS / Windows
+    '.config/Code/User/settings.json', '.config/Code/User/mcp.json',
+    'Library/Application Support/Code/User/settings.json', 'Library/Application Support/Code/User/mcp.json',
+    'AppData/Roaming/Code/User/settings.json', 'AppData/Roaming/Code/User/mcp.json',
+    # Cline / Roo Code MCP settings (VS Code global storage)
+    '.config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json',
+    '.config/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json',
+    'Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json',
+    # Git executable config (hooksPath, fsmonitor, credential helpers) and shell startup
+    '.gitconfig', '.config/git/config',
+    '.bashrc', '.bash_profile', '.zshrc', '.zshenv', '.zprofile', '.profile', '.config/fish/config.fish',
+)
+HOME_DIRS = (
+    '.claude/skills', '.claude/agents', '.claude/commands', '.claude/hooks', '.claude/plugins',
+    '.agents/skills', '.codex/skills', '.codex/prompts',
+    '.gemini/extensions', '.gemini/commands', '.cursor/rules', '.kiro/steering',
+    '.config/opencode/agent', '.config/opencode/command', '.config/opencode/plugin',
+    '.pi/skills', '.pi/agent/skills', '.continue/assistants', 'Documents/Cline/Rules',
+)
+
+
+def command(args, timeout=8):
+    if not shutil.which(args[0]):
+        return None
+    try:
+        # Version probes need no customer credentials. Force Docker to the local
+        # Unix socket, ignoring remote contexts; prevent Ollama's version probe
+        # from reaching a configured remote model service.
+        env = {k: v for k, v in os.environ.items() if k in ('PATH','LANG','LC_ALL','SYSTEMROOT','WINDIR')}
+        env.update(HOME='/dev/null', DOCKER_CONFIG='/dev/null', DOCKER_HOST='unix:///var/run/docker.sock', OLLAMA_HOST='127.0.0.1:0')
+        import selectors
+        import signal
+        import time
+        p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, start_new_session=os.name == 'posix')
+        sel = selectors.DefaultSelector()
+        output = bytearray()
+        try:
+            sel.register(p.stdout, selectors.EVENT_READ)
+            deadline = time.monotonic() + timeout
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not sel.select(remaining):
+                    return None
+                chunk = os.read(p.stdout.fileno(), min(65_536, MAX_TEXT_BYTES + 1 - len(output)))
+                if not chunk:
+                    p.wait(timeout=max(0.01, deadline - time.monotonic()))
+                    return output.decode('utf-8', 'replace')
+                output.extend(chunk)
+                if len(output) > MAX_TEXT_BYTES:
+                    return None
+        finally:
+            sel.close()
+            if os.name == 'posix':
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            elif p.poll() is None:
+                p.kill()
+            p.stdout.close()
+            p.wait(timeout=2)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+
+def git_code(root, args):
+    # These plumbing queries must never invoke repo-local hooks or helper programs.
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0', GIT_OPTIONAL_LOCKS='0', GIT_PAGER='cat')
+    try:
+        code = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', str(root), *args], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8).returncode
+        return code if code in (0, 1, 128) else -1
+    except (OSError, subprocess.SubprocessError):
+        return -1
+
+
+# ---------------------------------------------------------------- .shoten/profile.yaml
+#
+# A deliberately tiny, stdlib-only YAML subset: the two documented list fields
+# (`exclude_globs`, `include_scopes`). Unknown keys are ignored so a richer
+# hand-written profile still works; malformed input becomes a note, never a
+# failed scan.
+PROFILE_NAME = '.shoten/profile.yaml'
+PROFILE_MAX_BYTES = 64 * 1024
+PROFILE_KEYS = ('exclude_globs', 'include_scopes')
+# Tier-1 agent surfaces a committed profile may never exclude or scope out (P0-3).
+# They decide what the AI system can do, so hiding them would blind the scan.
+# P0-3 (Run 6): the patterns are depth-agnostic, so a nested `packages/app/.claude/`
+# or `skills/evil/SKILL.md` is protected exactly like a root-level one.
+TIER1_GLOBS = (
+    '**/.claude/**', '**/.cursor/**', '**/.github/workflows/**', '**/.mcp.json',
+    '**/CLAUDE.md', '**/AGENTS.md', '**/SKILL.md',
+    '**/docker-compose*.yml', '**/docker-compose*.yaml', '**/compose*.yml',
+    '**/compose*.yaml', '**/templates/*.jinja', '**/templates/*.jinja2', '**/templates/*.j2',
+)
+# Path components that name a Tier-1 surface or an ancestor of one. A directory
+# carrying one of these may not be pruned. `..` never matches: the variants are
+# compared as whole path segments.
+TIER1_COMPONENTS = ('.claude', '.cursor', '.github', '.mcp.json', 'CLAUDE.md', 'AGENTS.md',
+                    'SKILL.md', 'templates')
+TIER1_PREFIXES = ('docker-compose', 'compose')
+# P0-3 (Run 6): walking a restricted directory to rescue a nested Tier-1 surface is
+# bounded so a huge excluded tree cannot turn a preview into a full filesystem walk.
+TIER1_RESCUE_MAX_ENTRIES = 50_000
+
+
+def tier1_kind(rel):
+    """'surface' for a Tier-1 agent surface, 'ancestor' for a folder that may hold one."""
+    rel = str(rel or '').strip('/')
+    if not rel:
+        return ''
+    if any(matches_glob(rel, pattern) for pattern in TIER1_GLOBS):
+        return 'surface'
+    for part in rel.split('/'):
+        if part in TIER1_COMPONENTS or part.startswith(TIER1_PREFIXES):
+            return 'ancestor'
+    return ''
+
+
+def _unquote_scalar(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        body = value[1:-1]
+        if value[0] == '"':
+            body = body.replace('\\"', '"').replace('\\\\', '\\')
+        return body
+    return value
+
+
+def _split_inline_list(value):
+    body = value.strip()
+    if not (body.startswith('[') and body.endswith(']')):
+        return None
+    items, current, quote = [], [], None
+    for ch in body[1:-1]:
+        if quote:
+            current.append(ch)
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+            current.append(ch)
+        elif ch == ',':
+            items.append(''.join(current))
+            current = []
+        else:
+            current.append(ch)
+    items.append(''.join(current))
+    return [x for x in (_unquote_scalar(item) for item in items) if x]
+
+
+def _strip_yaml_comment(line):
+    quote = None
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote and (i == 0 or line[i - 1] != '\\'):
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == '#':
+            return line[:i]
+    return line
+
+
+def parse_profile(text):
+    """Parse the minimal profile subset; never raises on ordinary YAML noise."""
+    data = {key: [] for key in PROFILE_KEYS}
+    section = None
+    for raw in text.splitlines():
+        line = _strip_yaml_comment(raw).rstrip()
+        if not line.strip():
+            continue
+        stripped = line.strip()
+        if stripped.startswith('- '):
+            if section:
+                item = _unquote_scalar(stripped[2:].strip())
+                if item:
+                    data[section].append(item)
+            continue
+        if ':' not in stripped:
+            section = None
+            continue
+        key, _, value = stripped.partition(':')
+        key = key.strip().strip('"\'')
+        value = value.strip()
+        section = None
+        if key not in data:
+            continue
+        if not value:
+            section = key
+            data[key] = []
+            continue
+        inline = _split_inline_list(value)
+        if inline is not None:
+            data[key] = inline
+        elif value.startswith(('[', '{')):
+            data[key] = []
+        else:
+            data[key] = [x for x in [_unquote_scalar(value)] if x]
+    return data
+
+
+def read_profile(path, notes):
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+        with os.fdopen(fd, 'rb') as fh:
+            data = fh.read(PROFILE_MAX_BYTES + 1)
+    except OSError as e:
+        notes.append(f'profile ignored ({type(e).__name__}): {path}')
+        return {}, {}
+    if len(data) > PROFILE_MAX_BYTES:
+        notes.append(f'profile ignored (too large): {path}')
+        return {}, {}
+    meta = {'path': str(path), 'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)}
+    try:
+        parsed = parse_profile(data.decode('utf-8'))
+    except UnicodeDecodeError:
+        notes.append(f'profile ignored (not UTF-8): {path}')
+        return {}, meta
+    if parsed.get('exclude_globs') or parsed.get('include_scopes'):
+        notes.append(f"profile applied: {path} (sha256 {meta['sha256'][:16]}…; "
+                     f"{len(parsed['exclude_globs'])} exclude pattern(s), "
+                     f"{len(parsed['include_scopes'])} include scope(s))")
+    return parsed, meta
+
+
+# P1-5 (Wave 3 audit): the profile glob compiler used a backtracking regex, so a
+# ~40-byte committed pattern (`a/` + `**/`x7 + `zz`, `d/` + `*a`x12 + `*b`) hung
+# collect/preview/MCP for seconds per path. Matching is now a linear segment DP
+# with hard caps: repeated `**/` collapsed, <=8 wildcards per pattern, <=64
+# patterns per profile.
+MAX_GLOB_WILDCARDS = 8
+MAX_PROFILE_PATTERNS = 64
+_GLOB_CACHE = {}
+
+
+def normalise_glob(pattern):
+    p = str(pattern).strip().replace('\\', '/')
+    while p.startswith('./'):
+        p = p[2:]
+    p = p.lstrip('/')
+    if p.startswith('!'):
+        p = p[1:]
+    if p.endswith('/'):
+        p += '**'
+    return p
+
+
+def _collapse_glob(pattern):
+    """Normalise a pattern and collapse repeated `**/` runs (no regex)."""
+    p = normalise_glob(pattern)
+    while '**/**' in p:
+        p = p.replace('**/**', '**')
+    return p
+
+
+def glob_segments(pattern):
+    """Compiled segment list for the DP matcher, or None if the pattern is rejected."""
+    cached = _GLOB_CACHE.get(pattern)
+    if cached is not None:
+        return cached
+    p = _collapse_glob(pattern)
+    wildcards = p.count('*') + p.count('?')
+    result = None if wildcards > MAX_GLOB_WILDCARDS else p.split('/')
+    _GLOB_CACHE[pattern] = result
+    return result
+
+
+def _match_segments(pattern_segments, path_segments):
+    """Segment-by-segment glob match. `**` spans zero or more path segments."""
+    n, m = len(pattern_segments), len(path_segments)
+    reach = [[False] * (m + 1) for _ in range(n + 1)]
+    reach[0][0] = True
+    for i in range(n + 1):
+        row = reach[i]
+        for j in range(m + 1):
+            if not row[j]:
+                continue
+            if i < n:
+                seg = pattern_segments[i]
+                if seg == '**':
+                    reach[i + 1][j] = True
+                    if j < m:
+                        row[j + 1] = True
+                elif j < m and fnmatch.fnmatchcase(path_segments[j], seg):
+                    reach[i + 1][j + 1] = True
+    return reach[n][m]
+
+
+def matches_glob(rel, pattern):
+    """Gitignore-style match: slash-free patterns hit any component."""
+    rel = rel.replace(os.sep, '/')
+    pattern = _collapse_glob(pattern)
+    if not pattern:
+        return False
+    if '/' not in pattern:
+        if pattern.count('*') + pattern.count('?') > MAX_GLOB_WILDCARDS:
+            return False
+        return any(fnmatch.fnmatchcase(part, pattern) for part in rel.split('/'))
+    segments = glob_segments(pattern)
+    if segments is None:
+        return False
+    return _match_segments(segments, rel.split('/'))
+
+
+class LimitedReader:
+    def __init__(self, fh):
+        self.fh, self.remaining = fh, MAX_MODEL_READ
+    def read(self, n=-1):
+        if n < 0 or n > self.remaining:
+            raise ValueError('model metadata read limit')
+        data = self.fh.read(n)
+        self.remaining -= len(data)
+        return data
+    def seek(self, *args):
+        return self.fh.seek(*args)
+    def tell(self):
+        return self.fh.tell()
+
+
+def model_facts(fh, suffix, size, redact, notes):
+    head = fh.read(4096)
+    kind = sniff(head)
+    out = dict(kind=kind, zip_directory=False, zip_prefix=0, archive_error='', pickles=[], keras=[], templates=[], gguf_error='', tensor_error='', tensor_count=0, tensor_end=0, tensor_note='', trailing=dict(nonzero=False, prefix_hex='', mz=False, dos_message=False))
+    if kind != 'zip' and size > 22:
+        fh.seek(max(0, size - 65_557))
+        out['zip_directory'] = b'PK\x05\x06' in fh.read(65_557)
+    def pickle(data, member):
+        w = pickle_walk(data)
+        w['globals'] = [list(g) for g in w['globals']]
+        w['error'] = w['error'] or ''
+        w['member'] = member
+        out['pickles'].append(w)
+    if kind in ('pickle', 'pickle-proto0?'):
+        if size <= MAX_MODEL_READ:
+            fh.seek(0); pickle(fh.read(MAX_MODEL_READ), '')
+        else:
+            notes.append('pickle metadata omitted: read limit')
+    elif kind == 'zip':
+        import zipfile
+        try:
+            fh.seek(0)
+            with zipfile.ZipFile(fh) as z:
+                infos = z.infolist()
+                if len(infos) > 5000:
+                    raise ValueError('archive member limit')
+                out['zip_prefix'] = infos[0].header_offset if infos else 0
+                remaining = MAX_MODEL_READ
+                for i in infos:
+                    if i.file_size > remaining:
+                        notes.append('archive member omitted: size limit'); continue
+                    if i.filename.endswith(('.pkl', '/data', '.pickle')) or i.filename.rsplit('/', 1)[-1] in ('data.pkl', 'constants.pkl', 'attributes.pkl'):
+                        remaining -= i.file_size
+                        pickle(z.read(i), i.filename)
+                    elif i.filename.endswith('config.json') and i.file_size < MAX_TEXT_BYTES and suffix == '.keras':
+                        remaining -= i.file_size
+                        out['keras'].append(dict(member=i.filename, text=z.read(i).decode('utf-8', 'replace')))
+        except (OSError, ValueError, zipfile.BadZipFile, NotImplementedError, RuntimeError) as e:
+            out['archive_error'] = type(e).__name__
+    elif kind == 'tar':
+        import tarfile
+        try:
+            fh.seek(0)
+            with tarfile.open(fileobj=fh) as tf:
+                remaining = MAX_MODEL_READ
+                for count, m in enumerate(tf):
+                    if count >= 5000:
+                        raise ValueError('archive member limit')
+                    if m.isfile() and m.size <= remaining and m.name.rsplit('/', 1)[-1] in ('pickle', 'sys_info', 'storages'):
+                        f = tf.extractfile(m)
+                        if f:
+                            remaining -= m.size; pickle(f.read(m.size), m.name)
+        except (OSError, ValueError, tarfile.TarError) as e:
+            out['archive_error'] = type(e).__name__
+    if suffix == '.gguf' and kind == 'gguf':
+        try:
+            fh.seek(0)
+            for k, t in gguf_chat_templates(LimitedReader(fh)):
+                out['templates'].append(dict(key=k, text=t, sha256=hashlib.sha256(t.encode()).hexdigest()))
+        except (OSError, ValueError, KeyError, __import__('struct').error) as e:
+            out['gguf_error'] = type(e).__name__
+        try:
+            fh.seek(0)
+            n, end, note = gguf_data_end(LimitedReader(fh))
+            out.update(tensor_count=n, tensor_end=end, tensor_note=note or '')
+            if n and not note and size > end:
+                fh.seek(end)
+                data = fh.read(min(size - end, 1 << 20))
+                first = data.lstrip(b'\0')[:16]
+                # Only format bytes; redact printable arbitrary content in the prefix.
+                signatures = (b'MZ', b'\x7fELF', b'PK\x03\x04', b'\x1f\x8b', b'7z\xbc\xaf\x27\x1c', b'\xfd7zXZ', b'\x28\xb5\x2f\xfd', b'\xcf\xfa\xed\xfe', b'\x78\x9c', b'\x78\xda')
+                prefix = next((s for s in signatures if first.startswith(s)), b'')
+                out['trailing'] = dict(nonzero=bool(data.strip(b'\0')), prefix_hex=prefix.hex(), mz=b'MZ' in data[:4096], dos_message=b'This program cannot be run in DOS mode' in data)
+        except (OSError, ValueError, KeyError, __import__('struct').error) as e:
+            out['tensor_error'] = type(e).__name__
+    # Every string, including globals and embedded config, passes the same privacy filter.
+    def clean(v):
+        if type(v) is str:
+            return redact.text(v)[0]
+        if type(v) is list:
+            return [clean(x) for x in v]
+        if type(v) is dict:
+            return {k: clean(x) for k, x in v.items()}
+        return v
+    return clean(out)
+
+
+def collect(scopes=(), home=False, system=False, baseline=None, tools_export=None, *, catalog=None, version_fn=None, command_fn=None,
+            profile=None, max_bundle_bytes=None, progress=True, progress_stream=None,
+            progress_every=1000, progress_interval=2.0):
+    catalog = CATALOG if catalog is None else catalog
+    # Catalogs add discovery only; no shell expressions, commands or rule values.
+    if set(catalog) != set(CATALOG) or not isinstance(catalog['version'], str) or any(not isinstance(catalog[k], list) or not all(isinstance(v, str) and len(v) < 200 for v in catalog[k]) for k in CATALOG if k != 'version'):
+        raise ValueError('invalid discovery catalog')
+    roots = [Path(os.path.abspath(os.path.expanduser(str(p)))) for p in scopes]
+    h = Path.home()
+    redact = Redactor()
+    files, notes = {}, []
+    sys = dict(packages=[], commands={}, environment={}, processes=[], git=[], extensions=[], startup_files=[])
+    # Read the module attribute so a test or operator can patch the limit.
+    limit = bundle_module.MAX_BUNDLE_BYTES if max_bundle_bytes is None else int(max_bundle_bytes)
+    if limit <= 0:
+        raise ValueError('max_bundle_bytes must be positive')
+    budget = ByteBudget(limit)
+    stream = (_sys.stderr if progress_stream is None else progress_stream) if progress else None
+    progress_state = {'count': 0, 'last': time.monotonic()}
+    profiles = {}
+    if profile:
+        data, meta = read_profile(Path(os.path.abspath(os.path.expanduser(str(profile)))), notes)
+        profiles = {r: (data, meta) for r in roots}
+    else:
+        for r in roots:
+            candidate = r / PROFILE_NAME
+            if candidate.is_file():
+                data, meta = read_profile(candidate, notes)
+                profiles[r] = (data, meta)
+    # A profile may shape a scan but may never switch off the agent surfaces that
+    # decide what an AI system can do (P0-3, Wave 3 audit). Anything it tries to
+    # hide here is kept and reported instead.
+    profile_state = {'excluded': 0, 'tier1_kept': set()}
+    roots_by_length = sorted(roots, key=lambda r: -len(str(r)))
+
+    def folder_label(path):
+        for root in roots_by_length:
+            try:
+                rel = Path(path).relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if rel == '.':
+                return '(scope root)'
+            parts = rel.split('/')
+            return parts[0] + '/' if len(parts) > 1 else '(scope root files)'
+        return '(external)'
+
+    def account(record):
+        encoded = json.dumps(record, sort_keys=True, ensure_ascii=True, separators=(',', ':')).encode('utf-8')
+        budget.add(record['path'], len(encoded), folder_label(record['path']))
+        progress_state['count'] += 1
+        now = time.monotonic()
+        every = int(progress_every or 0)
+        if stream is not None and (now - progress_state['last'] >= progress_interval or (every and progress_state['count'] % every == 0)):
+            print(f"collecting: {progress_state['count']} records, {human_bytes(budget.total)}", file=stream)
+            progress_state['last'] = now
+        if budget.exceeded():
+            raise budget.error(roots)
+    allowed = roots.copy()
+    if home:
+        allowed.append(h)
+    def permitted(p):
+        resolved = p.resolve()
+        return any(resolved == r.resolve() or r.resolve() in resolved.parents for r in allowed)
+    def classify(p, st, explicit=False):
+        suffix = p.suffix.lower()
+        is_model = suffix in catalog['model_suffixes'] and not any(x in ('site-packages', 'dist-packages') for x in p.parts)
+        hook_script = p.parent.name in HOOK_DIRS and not p.name.endswith('.sample') and st.st_size <= MAX_TEXT_BYTES
+        is_text = (explicit or hook_script or is_sample(p) or suffix in catalog['text_suffixes']
+                   or p.name in catalog['text_names'] or p.name.startswith('Dockerfile.')
+                   or fnmatch.fnmatch(p.name.lower(), '*mcp*.json'))
+        return is_model, is_text
+
+    def _add_record(p, explicit=False, proc_alias=False):
+        p = Path(os.path.abspath(p))
+        key = str(p)
+        if key in files:
+            return
+        if len(files) >= MAX_RECORDS:
+            if 'file limit reached; collection truncated' not in notes:
+                notes.append('file limit reached; collection truncated')
+            return
+        f = dict(id=hashlib.sha256(key.encode()).hexdigest(), path=key, kind='file', bytes=0, status='metadata', text='', invalid_utf8=False, credentials=[], model={})
+        files[key] = f
+        try:
+            st = p.lstat()
+            f['bytes'] = st.st_size
+            if stat.S_ISLNK(st.st_mode) or not proc_alias and any(parent.is_symlink() for parent in p.parents):
+                f.update(kind='symlink', status='symlink'); notes.append(f'symlink not followed: {p}'); return
+            if stat.S_ISDIR(st.st_mode):
+                f.update(kind='dir')
+                if secret_file(p):
+                    notes.append(f'secret directory not traversed; review presence: {p}')
+                return
+            if not stat.S_ISREG(st.st_mode):
+                f['status'] = 'error'; return
+            if secret_file(p):
+                f['status'] = 'secret'
+                # Local bounded inspection only; no .npmrc text goes on the wire.
+                # Missing/oversized/unreadable content remains unknown, never clean.
+                if p.name.lower() == '.npmrc' and permitted(p):
+                    fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                    with os.fdopen(fd, 'rb') as fh:
+                        if stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                            data = fh.read(MAX_TEXT_BYTES + 1)
+                            if len(data) <= MAX_TEXT_BYTES:
+                                auth = False
+                                for line in data.splitlines():
+                                    if line.lstrip().startswith((b'#', b';')) or b'=' not in line:
+                                        continue
+                                    key, value = line.split(b'=', 1)
+                                    if re.search(rb'(?i)(?:^|:)(?:_authToken|_auth|_password)$', key.strip()) and value.strip().strip(b'\"\''):
+                                        auth = True
+                                f['credentials'] = [dict(line=1, label='npmrc-auth-present' if auth else 'npmrc-auth-absent')]
+                return
+            if not permitted(p):
+                f['status'] = 'error'; return
+            suffix = p.suffix.lower()
+            is_model, is_text = classify(p, st, explicit)
+            # Reserve declared text bytes before reading, so a >64 MB repo fails
+            # fast instead of paying full read + redaction cost first.
+            if is_text and not is_model and st.st_size <= MAX_TEXT_BYTES:
+                budget.reserve(key, st.st_size, folder_label(key))
+                if budget.exceeded():
+                    raise budget.error(roots)
+            if not is_model and not is_text:
+                notes.append(f'unknown file contents not collected; review: {p}')
+                return
+            fd = os.open(p.resolve() if proc_alias else p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, 'rb') as fh:
+                if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                    f['status'] = 'error'; return
+                if is_model:
+                    f['model'] = model_facts(fh, suffix, st.st_size, redact, notes)
+                    return
+                if st.st_size > MAX_TEXT_BYTES:
+                    f['status'] = 'limit'; notes.append(f'text read limit: {p}'); return
+                data = fh.read(MAX_TEXT_BYTES + 1)
+                if len(data) > MAX_TEXT_BYTES:
+                    f['status'] = 'limit'; return
+                try:
+                    text = data.decode('utf-8')
+                except UnicodeDecodeError:
+                    text = data.decode('utf-8', 'replace'); f['invalid_utf8'] = True
+                f['text'], f['credentials'] = redact.text(text)
+                if is_sample(p) and p.name.lower().startswith('.env.'):
+                    # P0-2: an inert .env sample still lists real-looking defaults in
+                    # the wild. Mask every KEY=VALUE that is not an obvious placeholder
+                    # (whole-value, not key-name gated).
+                    f['text'] = mask_env_sample(f['text'])
+                f['status'] = 'read'
+        except (OSError, ValueError) as e:
+            f['status'] = 'error'; notes.append(f'read error ({type(e).__name__}): {p}')
+
+    def add(p, explicit=False, proc_alias=False):
+        key = str(Path(os.path.abspath(p)))
+        before = len(files)
+        _add_record(p, explicit, proc_alias)
+        if len(files) > before:
+            account(files[key])
+
+    def walk(root, profile_data=None):
+        policy = filters(root, profile_data)
+        add(root)
+        if not root.is_dir() or root.is_symlink() or secret_file(root):
+            return
+        rescue_seen, rescue_capped = 0, False
+        for dp, dirs, names in os.walk(root, followlinks=False):
+            if len(files) >= MAX_RECORDS:
+                notes.append('file limit reached; collection truncated'); return
+            dirs.sort(); names.sort()
+            current = Path(dp)
+            descend = []
+            for name in list(dirs):
+                child = current / name
+                verdict = policy(child, is_dir=True)
+                if verdict == 'drop':
+                    continue
+                if verdict == 'keep':
+                    add(child)
+                    if name == '.git' and not child.is_symlink():
+                        for optional in ('config', 'info', 'info/attributes'):
+                            if (child / optional).exists():
+                                add(child / optional)
+                        # Local Git hooks run on every agent commit/checkout; samples are inert.
+                        hooks = child / 'hooks'
+                        if hooks.is_dir() and not hooks.is_symlink():
+                            add(hooks)
+                            for hook in sorted(hooks.iterdir()):
+                                if not hook.name.endswith('.sample'):
+                                    add(hook)
+                    if name == 'node_modules' and not child.is_symlink():
+                        for pattern in ('*/package.json', '@*/*/package.json'):
+                            for pj in sorted(child.glob(pattern)):
+                                add(pj.parent); add(pj)
+                if (name in catalog['skip_dirs'] or name == 'node_modules'
+                        or child.is_symlink() or secret_file(child)):
+                    continue
+                if verdict == 'cliff':
+                    # P0-3 (Run 6): a restricted folder is walked, not pruned, so a
+                    # nested Tier-1 surface (SKILL.md, .claude/, workflows) survives.
+                    rescue_seen += 1
+                    if rescue_seen > TIER1_RESCUE_MAX_ENTRIES:
+                        if not rescue_capped:
+                            notes.append('profile restricted a large folder; nested Tier-1 agent surfaces '
+                                         'below it were only partly inspected')
+                            rescue_capped = True
+                        continue
+                descend.append(name)
+            dirs[:] = descend
+            for n in names:
+                p = current / n
+                if policy(p, is_dir=False) != 'drop':
+                    add(p)
+    def filters(root, profile_data):
+        profile_data = profile_data or {}
+        raw_excludes = [str(x) for x in (profile_data.get('exclude_globs') or []) if str(x).strip()]
+        if len(raw_excludes) > MAX_PROFILE_PATTERNS:
+            notes.append(f'profile excludes truncated to {MAX_PROFILE_PATTERNS} patterns (had {len(raw_excludes)})')
+        excludes = raw_excludes[:MAX_PROFILE_PATTERNS]
+        includes = [str(x).strip().rstrip('/') for x in (profile_data.get('include_scopes') or []) if str(x).strip()]
+        cliffs = set()
+
+        def relpath(p):
+            try:
+                return Path(p).relative_to(root).as_posix()
+            except ValueError:
+                return ''
+
+        def exclude_hit(rel):
+            return any(matches_glob(rel, pattern) for pattern in excludes)
+
+        def restricted(rel):
+            if exclude_hit(rel):
+                return 'exclude'
+            if includes and not any(rel == inc or rel.startswith(inc + '/') for inc in includes):
+                return 'scope'
+            return ''
+
+        def policy(p, is_dir=False, record=True):
+            """Decide one path: 'keep', 'cliff' (descend, keep only Tier-1) or 'drop'.
+
+            P0-3 (Run 6): the Tier-1 floor covers `include_scopes` as well as
+            `exclude_globs`, and it applies at any depth. A restricted folder is
+            never pruned outright; it becomes a `cliff` that is walked so nested
+            Tier-1 surfaces are kept and reported in `tier1_kept`.
+            """
+            rel = relpath(p)
+            if not rel:
+                return 'keep'
+            kind = tier1_kind(rel)
+            if str(Path(p).parent) in cliffs:
+                if kind == 'surface':
+                    profile_state['tier1_kept'].add(rel)
+                    return 'keep'
+                if is_dir:
+                    return 'cliff'
+                if kind == 'ancestor':
+                    return 'keep'
+                if record and exclude_hit(rel):
+                    profile_state['excluded'] += 1
+                return 'drop'
+            reason = restricted(rel)
+            if not reason:
+                return 'keep'
+            if kind == 'surface':
+                profile_state['tier1_kept'].add(rel)
+                return 'keep'
+            if kind == 'ancestor':
+                return 'keep'
+            if is_dir:
+                if record and reason == 'exclude':
+                    profile_state['excluded'] += 1
+                cliffs.add(str(p))
+                return 'cliff'
+            if record and reason == 'exclude':
+                profile_state['excluded'] += 1
+            return 'drop'
+
+        return policy
+
+    def preflight(root, profile_data=None):
+        """Cheap size survey: fail before reading/redacting an oversized scope."""
+        if not root.is_dir() or root.is_symlink() or secret_file(root):
+            return
+        policy = filters(root, profile_data)
+        survey = ByteBudget(limit)
+        for dp, dirs, names in os.walk(root, followlinks=False):
+            current = Path(dp)
+            descend = []
+            for n in dirs:
+                child = current / n
+                if (n in catalog['skip_dirs'] or n == 'node_modules'
+                        or child.is_symlink() or secret_file(child)):
+                    continue
+                if policy(child, is_dir=True, record=False) == 'drop':
+                    continue
+                descend.append(n)
+            dirs[:] = descend
+            for n in names:
+                p = current / n
+                if policy(p, is_dir=False, record=False) == 'drop':
+                    continue
+                try:
+                    st = p.lstat()
+                except OSError:
+                    continue
+                if not stat.S_ISREG(st.st_mode) or secret_file(p):
+                    continue
+                is_model, is_text = classify(p, st)
+                if is_text and not is_model and st.st_size <= MAX_TEXT_BYTES:
+                    survey.reserve(str(p), st.st_size, folder_label(str(p)))
+                    if survey.exceeded():
+                        raise survey.error(roots)
+
+    for r in roots:
+        preflight(r, profiles.get(r, ({}, {}))[0])
+    for r in roots:
+        walk(r, profiles.get(r, ({}, {}))[0])
+    if home:
+        for name in HOME_FILES:
+            p = h / name
+            if p.exists() or p.is_symlink():
+                # Named harness configs are text even without a suffix (shell rc, .gitconfig).
+                add(p, explicit=True)
+        for name in HOME_DIRS:
+            if (h/name).is_dir():
+                walk(h/name)
+        for name, where in (('.cursor/extensions','cursor'),('.vscode/extensions','vscode')):
+            d = h/name
+            if d.is_dir():
+                for p in sorted(d.iterdir()):
+                    sys['extensions'].append(dict(name=p.name, where=where))
+    if system:
+        supplied_version_fn = version_fn is not None
+        version_fn = version_fn or metadata.version
+        # All installed metadata, so new private package lists do not narrow collection.
+        package_names = {d.metadata.get('Name', '') for d in metadata.distributions()}
+        if supplied_version_fn:
+            package_names.update(('vllm','sglang','litellm','lmdeploy','llama-cpp-python','torch','mcp','autogpt-platform-beta','agpt','awslabs.ecs-mcp-server','browser-use','languagemodels'))
+        for name in sorted(package_names):
+            if not name:
+                continue
+            try:
+                sys['packages'].append(dict(name=name.lower().replace('_','-'), version=version_fn(name)))
+            except metadata.PackageNotFoundError:
+                continue
+        cmd = command_fn or command
+        for binary in ('ollama','llama-server','llama-cli'):
+            val = cmd([binary, '--version'])
+            sys['commands'][binary] = redact.text(val)[0] if val is not None else None
+        val = cmd(['docker', 'ps', '--format', '{{.Names}}\t{{.Ports}}'])
+        sys['commands']['docker'] = redact.text(val)[0] if val is not None else None
+        import site
+        for d in sorted(set(site.getsitepackages()) | {site.getusersitepackages()}):
+            dp = Path(d)
+            if dp.is_dir():
+                allowed.append(dp)
+                for f in [*sorted(dp.glob('*.pth')), dp/'sitecustomize.py', dp/'usercustomize.py']:
+                    if f.is_file():
+                        add(f); sys['startup_files'].append(str(f))
+        system_paths = [Path('/proc/net/tcp'),Path('/proc/net/tcp6'), Path('/etc/systemd/system/ollama.service'), *sorted(Path('/etc/systemd/system').glob('ollama.service.d/*.conf'))]
+        for p in system_paths:
+            if p.exists():
+                allowed.append(p)
+                # /proc presents size zero; known read-only virtual files have no suffix.
+                original = catalog; catalog = dict(catalog, text_names=[*catalog['text_names'], p.name])
+                add(p, proc_alias=str(p).startswith('/proc/net/')); catalog = original
+        for k in ('OLLAMA_HOST','OLLAMA_ORIGINS'):
+            sys['environment'][k] = redact.text(os.environ.get(k,''))[0]
+        proc = Path('/proc')
+        if proc.is_dir():
+            for pd in sorted(proc.iterdir()):
+                if not pd.name.isdigit():
+                    continue
+                try:
+                    with (pd/'cmdline').open('rb') as f:
+                        cmdline = f.read(MAX_TEXT_BYTES).replace(b'\0',b' ').decode(errors='replace')
+                    name = next((n for n in catalog['process_names'] if n in cmdline), None)
+                    if not name:
+                        continue
+                    uid = -1
+                    try:
+                        status = (pd/'status').read_text()
+                        uid = int(re.search(r'Uid:\s+(\d+)',status).group(1))
+                    except (OSError, AttributeError):
+                        pass
+                    readable, keys = True, []
+                    try:
+                        with (pd/'environ').open('rb') as f:
+                            env = f.read(MAX_TEXT_BYTES).split(b'\0')
+                        keys = sorted(e.split(b'=',1)[0].decode(errors='replace') for e in env if b'=' in e)
+                    except OSError:
+                        readable = False
+                    sys['processes'].append(dict(pid=pd.name, name=name, uid=uid, env_keys=keys, env_readable=readable))
+                except OSError:
+                    continue
+    for root in roots:
+        gitdir = root/'.git'
+        gitconfig = files.get(str(gitdir/'config'), {}).get('text', '')
+        if gitdir.exists() and (gitdir.is_symlink() or not gitdir.is_dir() or re.search(r'(?im)^\s*\[include(?:if)?\b|\bworktree\s*=', gitconfig)):
+            notes.append(f'Git tracking not collected: indirect repository config in {root}')
+            continue
+        if gitdir.is_dir():
+            if not shutil.which('git') and 'git not found on PATH; tracked/ignored counts unavailable' not in notes:
+                notes.append('git not found on PATH; tracked/ignored counts unavailable')
+            for f in sorted(files.values(), key=lambda f:f['path']):
+                path = Path(f['path'])
+                if path.name == 'settings.local.json' and root in path.parents:
+                    sys['git'].append(dict(root=str(root),path=str(path),tracked=git_code(root,['ls-files','--error-unmatch',str(path)]),ignored=git_code(root,['check-ignore','-q',str(path)])))
+    tools_path = ''
+    if tools_export:
+        p = Path(os.path.abspath(os.path.expanduser(str(tools_export))))
+        allowed.append(p); add(p, True); tools_path = str(p)
+    # Only relevant baseline fields; never forward a previous report or account data.
+    if baseline is not None and not isinstance(baseline, dict):
+        raise ValueError('baseline must be an object')
+    source = (baseline or {}).get('inventory', baseline or {})
+    if not isinstance(source, dict):
+        raise ValueError('baseline inventory must be an object')
+    base = {k: source[k] for k in ('deny','permission_rules','tool_definitions') if k in source}
+    def clean_input(v, field=''):
+        if type(v) is str:
+            from .privacy import PATH_FIELDS, PROTECTED_FIELDS
+            return v if field in PATH_FIELDS | PROTECTED_FIELDS else redact.text(v)[0]
+        if type(v) is list:
+            return [clean_input(x, field) for x in v]
+        if type(v) is dict:
+            return {k: clean_input(x, k) for k,x in v.items()}
+        return v
+    base = clean_input(base)
+    if profile_state['tier1_kept']:
+        notes.append(f"profile tried to hide {len(profile_state['tier1_kept'])} Tier-1 agent surface(s); "
+                     f"kept for the scan: {', '.join(sorted(profile_state['tier1_kept'])[:5])}")
+    if profile_state['excluded']:
+        notes.append(f"profile excluded {profile_state['excluded']} record(s)")
+    profile_meta = None
+    loaded = [(data, meta) for data, meta in profiles.values() if meta]
+    if loaded:
+        data, meta = loaded[0]
+        profile_meta = dict(meta, exclude_globs=list(data.get('exclude_globs') or []),
+                            include_scopes=list(data.get('include_scopes') or []),
+                            excluded_records=profile_state['excluded'],
+                            tier1_kept=sorted(profile_state['tier1_kept']))
+    bundle = dict(schema_version=1, collector=dict(version=__version__,catalog_version=catalog['version'],catalog_sha256=hashlib.sha256(json.dumps(catalog,sort_keys=True).encode()).hexdigest()), scope=dict(roots=[str(r) for r in roots],home=bool(home),system=bool(system),home_path=str(h) if home else '',host=socket.gethostname()), profile=profile_meta, files=sorted(files.values(),key=lambda f:f['path']),system=sys,inputs=dict(baseline=base,has_baseline=baseline is not None,tools_path=tools_path),collection=sorted(set(notes)))
+    # File text/model facts were already filtered as they were collected. The
+    # final global scrub catches cross-file literals without parsing them twice.
+    bundle_metadata = {k: v for k, v in bundle.items() if k != 'files'}
+    bundle = redact.scrub(dict(clean_input(bundle_metadata), files=bundle['files']))
+    # Paths can themselves contain a masked value; IDs always refer to the outgoing label.
+    for f in bundle['files']:
+        f['id'] = hashlib.sha256(f['path'].encode()).hexdigest()
+    dumps(bundle)
+    return bundle
