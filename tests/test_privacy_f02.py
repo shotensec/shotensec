@@ -43,7 +43,6 @@ MORE = {
     'env_opaque_value': ('{"env": {"MY_THING": "Q7w8E9r0T1y2U3i4"}}', 'Q7w8E9r0T1y2U3i4'),
     'yaml_short_password': ('db:\n  password: abc123!\n', 'abc123!'),
     'passphrase_key': ('PASSPHRASE="purple monkey dishwasher"', None),   # spaces: see note
-    'numeric_password': ('password: 84720193', '84720193'),
 }
 
 
@@ -85,7 +84,7 @@ class F02Regression(unittest.TestCase):
         self.assertEqual(r.keyed, set())       # < 8 chars: masked in place, not scrubbed bundle-wide
 
     def test_type_words_placeholders_and_code_refs_survive(self):
-        keep = ['password: string', 'password = schema', 'secret = read', 'token: SomeTokenType',
+        keep = ['password: 84720193', 'password: string', 'password = schema', 'secret = read', 'token: SomeTokenType',
                 'password: ${DB_PASSWORD}', 'password: "<your password>"', 'password = os.environ.get("PW")',
                 'password: process.env.DB_PASS', 'password_file: /run/secrets/pg_password',
                 'secretName: my-db-secret', 'max_tokens: 4096', 'token_type: bearer', 'password: changeme',

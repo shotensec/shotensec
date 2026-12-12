@@ -30,7 +30,7 @@ NON_SECRET_NAMES = {
     'tokenizer_config.json', 'special_tokens_map.json',
 }
 KEY = (r'(?:[\w.-]*(?:api[-_]?key|secret|token|password|passwd|passphrase|private[-_]?key|access[-_]?key|'
-       r'credential|service[-_]?role|_sk(?![A-Za-z0-9]))[\w.-]*|authorization|cookie)')
+       r'credential|[_-](?:key|auth|cookie)(?![\w.-])|service[-_]?role|_sk(?![A-Za-z0-9]))[\w.-]*|authorization|cookie)')
 SENSITIVE_KEY = re.compile(KEY, re.I)
 PATTERNS = [
     ('anthropic', r'sk-ant-[A-Za-z0-9_-]{20,}'),
@@ -68,9 +68,19 @@ ASSIGN_START = re.compile(r'''(?<![\w.-])["']?[\w.-]+["']?\s*[:=]\s*''')
 # Bare --key/--pass/--pwd/--auth carry secrets in MCP server args too (F02).
 FLAG_NAME = r'(?:' + KEY + r'|(?:key|pass|pwd|auth)(?![\w-]))'
 FLAG = re.compile(r'(?i)(--' + FLAG_NAME + r'(?:=|\s+))([^\s"\'`]+)')
+# Match shell assignments/flags within serialized strings without decoding the
+# surrounding document (which would change quoting, offsets and line numbers).
+INLINE_VALUE = r"""(?:(?P<quote>\\*["'])(?P<quoted>[^\n]*?)(?P=quote)|(?P<bare>[^\s,;}\n"'`\\]+))"""
+INLINE_PREFIX = r"(?i)(?<![\w.-])(?P<prefix>(?P<name>[\w.-]+)\s*=\s*|--(?P<flag>[\w-]+)(?:=|[ \t]+))"
+INLINE_START = re.compile(INLINE_PREFIX)
+INLINE = re.compile(INLINE_PREFIX + INLINE_VALUE)
+
+
 URL_AUTH = re.compile(r'(\b[a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/@]+)@')
 URL_QUERY_SECRET = re.compile(r'''(?i)([?&](?:[\w.-]*(?:api[-_]?key|token|secret|password)[\w.-]*|key)=)([^&#\s"'<>`]+)''')
-BEARER = re.compile(r'(?i)(\b(?:Bearer|Basic)\s+)([A-Za-z0-9._~+/-]+=*)')
+BEARER = re.compile(r'(?i)(\b(?:Bearer|Basic)\s+)([A-Za-z0-9._~+|/-]+=*)')
+# Recover partial masks from older collectors or earlier shape-specific passes.
+MASK_PIPE_RESIDUE = re.compile(r'(\[MASK[^\]\r\n]*\])\|([A-Za-z0-9]{12,}[A-Za-z0-9._~+|/=-]*)')
 
 
 # Values the bundle contract constrains; redaction may not rewrite them.
@@ -80,6 +90,8 @@ PATH_FIELDS = frozenset({'path', 'root', 'roots', 'home_path', 'tools_path', 'st
 
 def secret_literal(value):
     # Assignment names are only hints: TypeScript types and identifiers are not secrets.
+    if placeholder(value):
+        return False
     if any(rx.fullmatch(value) for _, rx in PATTERNS):
         return True
     if len(value) < 12:
@@ -114,8 +126,8 @@ NAME_KEY = re.compile(r'(?i)(?:name|ref|file|path|id|type|class|mode|source|prov
 
 def placeholder(value):
     v = value.strip()
-    return (not v or v.startswith(('[MASK', '${', '$(', '{{', '<', '%')) or bool(re.fullmatch(r'\$[A-Z_][A-Z0-9_]*', v))
-            or bool(re.fullmatch(r'(?i)(?:x{3,}|\*{3,}|\.{3,}|your[-_ ].*|changeme|redacted|example|placeholder)', v)))
+    return (not v or v.lower() in ('0123456789abcdef', 'abcdef0123456789') or 'example' in v.lower() or '...' in v or '…' in v or r'\u2026' in v.lower() or v.startswith(('[MASK', '${', '$(', '{{', '<', '%')) or bool(re.fullmatch(r'\$[A-Za-z_][A-Za-z0-9_]*', v))
+            or v.startswith('{') or bool(re.fullmatch(r'(?i)(?:x{3,}|\*{3,}|\.{3,}|your[-_ ].*|replace[-_ ].*|change_?me|redacted|example|dummy|test|default_key|ws-token|placeholder)', v)))
 
 
 NON_CREDENTIAL_KEY = re.compile(r'(?i)(?:_PATH|_URL|_BASE|_EMAIL_ADDRESS|_USER_NAME|_USERNAME)["\']?\s*[:=]?\s*$')
@@ -123,24 +135,38 @@ NON_CREDENTIAL_KEY = re.compile(r'(?i)(?:_PATH|_URL|_BASE|_EMAIL_ADDRESS|_USER_N
 
 def credential_key(key):
     """Privacy masking may hide config literals without claiming credentials."""
-    return not NON_CREDENTIAL_KEY.search(key)
+    key = key.strip(" \t\r\n\"':=")
+    return not (NON_CREDENTIAL_KEY.search(key) or
+                re.search(r'(?i)(?:^|[_-])public[-_]?key$', key))
 
 
 def keyed_secret(key, value):
     """True when `value`, assigned to the sensitive name `key`, must be masked."""
     v = value.strip()
-    if placeholder(v):
+    if placeholder(v) or not credential_key(key) or re.fullmatch(r'-?\d+(?:\.\d+)?', v):
         return False
+    if re.fullmatch(r'[~^<>=v]*\d+(?:\.\d+){1,3}(?:[-+][\w.-]+)?', v):
+        return False  # dependency version, including auth-token packages
     if any(rx.fullmatch(v) for _, rx in PATTERNS):
         return True
     if v.startswith(('/', '~', './', '../', 'http://', 'https://', 'process.env', 'os.environ', 'env.')):
         return False   # paths/URLs; credentials inside URLs are masked by URL_AUTH
-    if secret_literal(v):
-        return True
+    if re.fullmatch(r'\.[A-Za-z_][\w.-]*', v):  # hidden file/directory, e.g. .continue
+        return False
+    if re.search(r'[\x00-\x1f\x7f\\]|(?i:%(?:0[0-9a-f]|1[0-9a-f]|7f))', v):
+        return False  # escaped code/test strings, not a credential literal
+    if re.fullmatch(r'\\+', v):
+        return False
+    if re.match(r'[A-Za-z]:\\', v) or re.fullmatch(r'[^\s]+/[^/\s]+\.[A-Za-z][A-Za-z0-9]*', v):
+        return False
+    if re.fullmatch(r'[\w.-]+\.[\w.-]+/[\w./-]+', v):
+        return False  # namespaced protocol/registry identifier
     if v.lower() in CODE_WORDS or re.search(r'[\s(){}<>\[\]]', v):
         return False
-    if re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+', v):   # dotted code reference
+    if re.fullmatch(r'[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)+!?', v):   # dotted code reference
         return False
+    if secret_literal(v):
+        return True
     if PASSWORD_KEY.search(key) and not NAME_KEY.search(key):
         return len(v) >= 6 and not re.fullmatch(r'[a-z]+(?:_[a-z]+)+', v)
     return len(v) >= 8 and bool(re.search(r'\d', v)) and bool(re.search(r'[A-Za-z]', v))
@@ -149,7 +175,11 @@ def keyed_secret(key, value):
 def env_secret(value):
     """Values inside an MCP/tool `env` object are secret unless plainly not (F02)."""
     v = value.strip()
-    if placeholder(v):
+    if placeholder(v) or re.fullmatch(r'[a-z]+(?:[A-Z][a-z]+)+', v):
+        return False
+    if v.startswith(('/', '~', './', '../', 'http://', 'https://')):
+        return False
+    if re.match(r'[A-Za-z]:\\', v) or re.fullmatch(r'[^\s]+/[^/\s]+\.[A-Za-z][A-Za-z0-9]*', v):
         return False
     if secret_literal(v):
         return True
@@ -328,6 +358,8 @@ class Redactor:
                 self.keyed.add(v)
 
     def replacement(self, value):
+        if placeholder(value):
+            return value
         if not value or value == '[MASKED:literal]' or value == '[MASK]' or re.fullmatch(r'\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\}', value):
             return value
         if value not in self.values and value not in self.keyed and secret_literal(value):
@@ -362,6 +394,8 @@ class Redactor:
                 line += source.count('\n', previous, m.start())
                 previous = m.start()
                 raw = m.group()
+                if placeholder(raw):
+                    return raw
                 observation = {
                     'line': line, 'label': label,
                     'fingerprint': hashlib.sha256(b'shoten-cred-v1:' + raw.encode('utf-8')).hexdigest(),
@@ -384,10 +418,39 @@ class Redactor:
         # Query values must be isolated before assignment masking consumes a URL.
         if '?' in text:
             text = URL_QUERY_SECRET.sub(lambda m: m.group(1) + mask(
-                m.group(2), 'url-query', m.string.count('\n', 0, m.start()) + 1), text)
+                m.group(2), 'url-query', m.string.count('\n', 0, m.start()) + 1) if not placeholder(m.group(2)) else m.group(), text)
         bearer = bool(BEARER_HINT.search(text))
         if bearer:
             text = BEARER.sub(lambda m: m.group(1) + mask(m.group(2)), text)
+        def inline(m):
+            name = m.group('name') or m.group('flag')
+            if not (SENSITIVE_KEY.fullmatch(name) or
+                    (m.group('flag') and re.fullmatch(r'(?i)key|pass|pwd|auth', name))):
+                return m.group()
+            value = m.group('quoted') if m.group('quote') else m.group('bare')
+            if not keyed_secret(('--' if m.group('flag') else '') + name, value):
+                return m.group()
+            self.learn(value)
+            quote = m.group('quote') or ''
+            return m.group('prefix') + quote + mask(
+                value, line=m.string.count('\n', 0, m.start()) + 1) + quote
+        if '=' in text or '--' in text:
+            parts, end = [], 0
+            for candidate in INLINE_START.finditer(text):
+                if candidate.start() < end:
+                    continue
+                name = candidate.group('name') or candidate.group('flag')
+                if not (SENSITIVE_KEY.fullmatch(name) or
+                        (candidate.group('flag') and name.lower() in ('key', 'pass', 'pwd', 'auth'))):
+                    continue
+                match = INLINE.match(text, candidate.start())
+                if match:
+                    replacement = inline(match)
+                    if replacement != match.group():
+                        parts.extend((text[end:match.start()], replacement))
+                        end = match.end()
+            if parts:
+                text = ''.join(parts) + text[end:]
         def assignment(m):
             key = m.group(1).rstrip().rstrip(':=').rstrip().strip("\"'")
             if not SENSITIVE_KEY.fullmatch(key):
@@ -415,7 +478,7 @@ class Redactor:
         if ':' in text and ('|' in text or '>' in text) and YAML_BLOCK_START.search(text):
             text = YAML_BLOCK.sub(block, text)
         def env_pair(m):
-            if not env_secret(m.group(2)):
+            if not credential_key(m.group(1).split(':', 1)[0].strip('\"')) or not env_secret(m.group(2)):
                 return m.group(0)
             self.learn(m.group(2))
             return m.group(1) + mask(m.group(2), credential=credential_key(m.group(1).split(':', 1)[0].strip('\"'))) + m.group(3)
@@ -438,12 +501,23 @@ class Redactor:
             text = ''.join(parts) + text[end:]
         # JSON command arrays commonly place a flag and its secret in adjacent strings.
         if '--' in text:
-            text = FLAG_ARRAY.sub(lambda m: m.group(1) + mask(m.group(2)) + m.group(3), text)
-            text = FLAG.sub(lambda m: m.group(1) + mask(m.group(2)), text)
+            def flag_value(m):
+                name = re.search(r'--[\w-]+', m.group(1)).group()
+                value = m.group(2)
+                if not keyed_secret(name, value):
+                    return m.group()
+                self.learn(value)
+                suffix = m.group(3) if m.re is FLAG_ARRAY else ''
+                return m.group(1) + mask(
+                    value, line=m.string.count('\n', 0, m.start()) + 1) + suffix
+            text = FLAG_ARRAY.sub(flag_value, text)
+            text = FLAG.sub(flag_value, text)
         if '://' in text and '@' in text:
             text = URL_AUTH.sub(lambda m: m.group(1) + mask(m.group(2)) + '@', text)
         if bearer:
             text = BEARER.sub(lambda m: m.group(1) + mask(m.group(2)), text)
+        text = MASK_PIPE_RESIDUE.sub(lambda m: mask(
+            m.group(2), line=m.string.count('\n', 0, m.start()) + 1), text)
         return text, observations
 
     def scrub(self, value):
@@ -458,7 +532,7 @@ class Redactor:
             if rx:
                 text = rx.sub(marker, text)
             for _, pattern in PATTERNS:
-                text = pattern.sub(marker, text)
+                text = pattern.sub(lambda m: m.group() if placeholder(m.group()) else marker(m), text)
             return text
         def walk(v, field=''):
             if isinstance(v, str):

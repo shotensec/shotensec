@@ -237,3 +237,16 @@ class ProfileTier1Floor(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_tier3_leaves_redaction_headroom(tmp_path):
+    import json
+    # JSON escaping fills the wire budget using a small on-disk fixture.
+    for i in range(32):
+        write(tmp_path / 'docs' / f'{i:02}.md', '\x01' * 340_000)
+    write(tmp_path / 'AGENTS.md', '# protected agent\n')
+    bundle = collect([tmp_path], progress=False)
+    size = len((json.dumps(bundle, sort_keys=True, separators=(',', ':')) + '\n').encode())
+    assert 60_000_000 < size <= 63_000_000
+    assert any('Tier 3 trimmed' in note for note in bundle['collection'])
+    assert any(f['path'].endswith('/AGENTS.md') for f in bundle['files'])

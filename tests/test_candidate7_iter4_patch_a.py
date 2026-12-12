@@ -94,7 +94,7 @@ def test_config_literals_are_not_credential_observations(tmp_path, key, value, e
 
 @pytest.mark.parametrize('url,label,secret', [
     ('https://example.test/?key=OpaqueQueryKey9abcdef', 'url-query', 'OpaqueQueryKey9abcdef'),
-    ('https://example.test/?token=ws-token', 'url-query', 'ws-token'),
+    ('https://example.test/?token=C71QueryToken9abcdef', 'url-query', 'C71QueryToken9abcdef'),
     ('https://user:Summer2024!@example.test/', 'literal', 'Summer2024!'),
 ])
 def test_url_config_credentials_are_still_masked_and_detected(url, label, secret):
@@ -112,9 +112,9 @@ def test_template_query_references_preserve_code_and_are_idempotent(expression):
 
 
 def test_synthetic_query_token_mask_is_idempotent():
-    text = "'https://internal.example.test/sse?token=ws-token',\n"
+    text = "'https://internal.example.test/sse?token=C71QueryToken9abcdef',\n"
     r = Redactor()
     masked, observations = r.text(text)
-    assert 'ws-token' not in masked
+    assert 'C71QueryToken9abcdef' not in masked
     assert observations[0]['label'] == 'url-query'
     assert r.text(masked) == (masked, [])

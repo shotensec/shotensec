@@ -609,6 +609,7 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
     limit = bundle_module.MAX_BUNDLE_BYTES if max_bundle_bytes is None else int(max_bundle_bytes)
     if limit <= 0:
         raise ValueError('max_bundle_bytes must be positive')
+    tier3_limit = limit - 1_000_000 if limit >= 4_000_000 else limit
     budget = ByteBudget(limit)
     stream = (_sys.stderr if progress_stream is None else progress_stream) if progress else None
     progress_state = {'count': 0, 'last': time.monotonic()}
@@ -867,6 +868,8 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                     if names is not None:
                         f[field] = rel in names or (f['kind'] == 'dir' and rel in git_directories[parent][index])
             account(f)
+            if tier == 3 and max(budget.total, budget.raw_total) > tier3_limit:
+                raise _TrimBulk()
         except (_TrimBulk, bundle_module.BundleLimitError):
             if tier != 3:
                 raise
@@ -1212,9 +1215,9 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             bundle['collection'].append(trim_note)
     update_trim_note()
     size = encoded_size()
-    while size > limit and candidates:
+    while size > tier3_limit and candidates:
         saved, removed = 0, []
-        while candidates and saved < size - limit + 1024:
+        while candidates and saved < size - tier3_limit + 1024:
             record = candidates.pop()
             saved += len(json.dumps(record, sort_keys=True, ensure_ascii=True,
                                     separators=(',', ':')).encode()) + 1

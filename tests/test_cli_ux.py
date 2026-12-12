@@ -73,7 +73,8 @@ class Progress(unittest.TestCase):
             self.assertIn('collecting:', stream.getvalue())
 
             out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    mock.patch('shotensec.cloud.Client.print_quota_best_effort', return_value=None):
                 self.assertEqual(collect_main(['--scope', str(root), '--dry-run',
                                                '--profile', str(root / 'none.yaml')]), 0)
             self.assertEqual(json.loads(out.getvalue())['schema_version'], 1)

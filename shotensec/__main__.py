@@ -12,6 +12,7 @@ import shlex
 import stat
 import sys
 from pathlib import Path
+from . import __version__
 from .collect import collect, tier1_kind
 from .bundle import BundleError, BundleLimitError, MAX_BUNDLE_BYTES, dumps, loads
 
@@ -34,6 +35,7 @@ Customer kit (for coding agents):
   mcp-server  Local stdio MCP server for Claude Code, Codex, Cursor, Pi, OpenCode
 
 Collector options (flag form / `collect`):
+  --version, -V      print the installed version and exit
   --scope <dir>       folder to inspect (repeatable)
   --home              include harness configuration under your home directory
   --system            include installed packages, services and commands
@@ -52,6 +54,9 @@ Run `shoten <command> --help` for command-specific options.
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in ('--version', '-V'):
+        print(f'shotensec {__version__}')
+        return 0
     if argv and argv[0] in ('-h', '--help', 'help'):
         sys.stdout.write(TOP_LEVEL_HELP)
         return 0

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shotensec"
-version = "0.2.3"
+version = "0.2.4"
 description = "Offline, deterministic, locally masked AI estate evidence collector"
 license = "Apache-2.0"
 readme = "README.md"
