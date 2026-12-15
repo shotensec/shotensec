@@ -109,6 +109,42 @@ def secret_literal(value):
     return bool(re.search(r'[A-Za-z]', value)) and shaped and (entropy >= 3 or opaque_run)
 
 
+# 0.2.5 (Akai Tek Labs / OWASP BLT audit): a value learned under a sensitive key
+# name was scrubbed from every file in the bundle. An ordinary word such as
+# `wrangler` (`password: wrangler`) then replaced `bunx wrangler dev`,
+# `wrangler.toml` and `cli-wrangler` 809 times across 320 files. Only shaped or
+# high-entropy values are evidence of a secret wherever they appear; plain words
+# and host:port values stay masked where they were assigned and elsewhere in
+# that same file, never bundle-wide.
+LOW_ENTROPY_WORD = re.compile(r'[A-Za-z]+(?:[-_.][A-Za-z]+)*')
+HOST_PORT = re.compile(r'[A-Za-z0-9.-]+:\d{2,5}')
+
+
+def global_literal(value):
+    """True when a learned value may be scrubbed from every file (cross-file)."""
+    v = value.strip()
+    if len(v) < 8 or placeholder(v):
+        return False
+    if any(rx.fullmatch(v) for _, rx in PATTERNS):
+        return True
+    if HOST_PORT.fullmatch(v):
+        return False
+    if LOW_ENTROPY_WORD.fullmatch(v):
+        # Letters and separators only: a word, tool or identifier. Only a long,
+        # high-entropy all-lowercase passphrase (secret_literal) is promoted.
+        return secret_literal(v)
+    if secret_literal(v):
+        return True
+    # A short keyed password with digits or symbols (`Summer2024!`) is still a
+    # credential shape, not prose; keep the pre-0.2.5 bundle-wide protection.
+    return bool(re.search(r'\d|[^A-Za-z0-9_.-]', v)) and bool(re.search(r'[A-Za-z]', v)) and not re.search(r'\s', v)
+
+
+def _local_pattern(values):
+    words = sorted(values, key=lambda w: (-len(w), w))
+    return re.compile(r'(?<![A-Za-z0-9_])(?:' + '|'.join(re.escape(w) for w in words) + r')(?![A-Za-z0-9_])')
+
+
 
 # F02: under a sensitive key, length/entropy are not evidence of safety. A short
 # password ("Summer2024!") or an all-letter passphrase is still a secret. Only
@@ -347,26 +383,34 @@ class _LiteralMatcher:
 class Redactor:
     def __init__(self):
         self.values = set()
-        self.keyed = set()   # secrets known only from their key name (F02); scrubbed bundle-wide
+        self.keyed = set()   # keyed secrets with credential structure (F02); scrubbed bundle-wide
+        # 0.2.5: low-entropy keyed values (plain words, host:port) are masked in the
+        # file they came from only. `_local` lives for one text() call; the counter
+        # lets the preview report how many values were kept file-scoped.
+        self._local = set()
+        self.file_scoped = 0
 
     def learn(self, value):
         v = value.strip()
         if len(v) >= 8 and v not in self.values and v not in self.keyed:
-            if secret_literal(v):
+            if secret_literal(v) and global_literal(v):
                 self.values.add(v)
-            else:
+            elif global_literal(v):
                 self.keyed.add(v)
+            elif v not in self._local:
+                self._local.add(v)
+                self.file_scoped += 1
 
     def replacement(self, value):
         if placeholder(value):
             return value
         if not value or value == '[MASKED:literal]' or value == '[MASK]' or re.fullmatch(r'\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\}', value):
             return value
-        if value not in self.values and value not in self.keyed and secret_literal(value):
+        if value not in self.values and value not in self.keyed and secret_literal(value) and global_literal(value):
             self.values.add(value)
         try:
             decoded = json.loads('"' + value + '"')
-            if isinstance(decoded, str) and decoded != value and secret_literal(decoded):
+            if isinstance(decoded, str) and decoded != value and secret_literal(decoded) and global_literal(decoded):
                 self.values.add(decoded)
         except ValueError:
             pass
@@ -377,6 +421,7 @@ class Redactor:
     def text(self, text):
         observations = []
         original = text
+        self._local = set()
         def mask(value, label='literal', line=None, credential=True):
             if credential and value and not placeholder(value):
                 if line is None:
@@ -472,7 +517,8 @@ class Redactor:
                 continue
             text = multiline.sub(lambda m: m.group(1) + mask(m.group(2), credential=credential_key(m.group(1).split(':', 1)[0].split('=', 1)[0])) + m.group(3), text)
         def block(m):
-            self.values.update(line.strip() for line in m.group(2).splitlines() if secret_literal(line.strip()))
+            self.values.update(line.strip() for line in m.group(2).splitlines()
+                               if secret_literal(line.strip()) and global_literal(line.strip()))
             lines = m.group(2).splitlines(keepends=True)
             return m.group(1) + ''.join(re.match(r'[ \t]*', line).group() + '[MASKED:literal]' + ('\n' if line.endswith('\n') else '') for line in lines)
         if ':' in text and ('|' in text or '>' in text) and YAML_BLOCK_START.search(text):
@@ -518,11 +564,17 @@ class Redactor:
             text = BEARER.sub(lambda m: m.group(1) + mask(m.group(2)), text)
         text = MASK_PIPE_RESIDUE.sub(lambda m: mask(
             m.group(2), line=m.string.count('\n', 0, m.start()) + 1), text)
+        # File-scoped literal masks: other occurrences in this same text only,
+        # as whole tokens. Never added to the bundle-wide scrub (0.2.5).
+        if self._local:
+            text = _local_pattern(self._local).sub('[MASKED:literal]', text)
+            self._local = set()
         return text, observations
 
     def scrub(self, value):
         # Compile once per bundle, replace once per string. Never cascade masks.
-        secrets = sorted({s for s in self.values if secret_literal(s)} | self.keyed, key=lambda s: (-len(s), s))
+        secrets = sorted({s for s in self.values if secret_literal(s) and global_literal(s)}
+                         | {s for s in self.keyed if global_literal(s)}, key=lambda s: (-len(s), s))
         rx = _LiteralMatcher(secrets) if secrets else None
         def path_label(text):
             # Distinct secrets must not collapse distinct evidence paths. Digest

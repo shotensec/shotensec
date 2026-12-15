@@ -55,6 +55,13 @@ Relay the summary in your own words, e.g.:
 > (N exclude_globs, M include_scopes, K files excluded)`) and says that Tier-1 agent surfaces
 > cannot be hidden — at any depth, by `exclude_globs` or by leaving them out of `include_scopes`.
 
+By default only the local AI layer is collected (agent configs, MCP, skills, hooks, rules, model
+files and local scripts they reference); the preview states the collection mode and how many
+other files were skipped. Add `--full-tree` only if the user explicitly asks for the whole
+repository. Relay the preview's Mask summary too; if it warns that literal masks are unusually
+dense, show the most-masked files so the user can check for an ordinary word being masked.
+`shoten lint --scope .` is a free, offline footgun check that uploads nothing.
+
 Masking is pattern-based and may miss unlabelled personal or confidential text. Ask the user to
 review the scope before approving upload. Never paste raw JSON or the bundle into the chat. If the preview fails, show the error and stop.
 Then ask whether to continue with a scan.

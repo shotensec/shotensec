@@ -15,6 +15,16 @@ Add `--home` or `--system` only for an authorized scope. `--home` reads supporte
 
 Use `--tools-export <file>` for an operator-supplied MCP tool export and `--baseline <file>` for the previous scan or an intended deny policy. Nothing is fetched. A replacement public discovery catalog can be supplied with `--catalog <json>`; its fields match `CATALOG` in `shotensec/collect.py`. Catalogs contain discovery data, never commands, private floors or attack patterns. Remote catalog fetching awaits Phase 3.
 
+## AI-layer scope, mask summary, lint and diff (0.2.5)
+
+Prompted by an independent offline audit (Akai Tek Labs, OWASP `#shameless-plugs`) of 0.2.4 on a synthetic bait repo and on the OWASP BLT monorepo.
+
+- **AI-layer default scope.** `collect`, the flag form, `preview`, `scan`, `lint` and the MCP server tools collect the local AI layer by default: agent/harness folders (`.claude/`, `.cursor/`, `.codex/`, `.agents/`, `.pi/`, `.kiro/`, `.windsurf/`, `.gemini/`, `skills/`, …), `CLAUDE.md`/`AGENTS.md`/`GEMINI.md`/`SKILL.md`, `.mcp.json` and `*mcp*` configs, `.vscode/*.json`, `.github/copilot-instructions.md` and `.github/{workflows,instructions,prompts,chatmodes,agents}/`, agent/Git hook folders, agent rule and ignore files, model/chat-template/inference files, compose files, dependency manifests (`package.json`, `pyproject.toml`, `requirements*.txt`) and the presence (never contents) of secret files. Local scripts referenced by those configs (a hook in `.claude/settings.json`, an MCP server in `.mcp.json`, including `"$CLAUDE_PROJECT_DIR"/…` forms) are added, two hops deep, at most 256, inside the scope only, never through symlinks or secret folders. `--full-tree` restores the legacy full walk. The bundle notes record `collection mode: ai-layer; N non-AI-layer file(s) skipped; M referenced local file(s) included` (or `full-tree`), and `preview` prints them. The Python API `collect()` keeps `scope_mode='full-tree'` as its default for existing programmatic callers; pass `scope_mode='ai-layer'`.
+- **No global over-masking.** A value learned under a secret-looking key is masked bundle-wide only when it has credential shape (provider pattern, high entropy, or letters plus digits/symbols). Plain words and `host:port` values (`password: wrangler`) are masked where assigned and elsewhere in that same file as whole tokens only, never in other files or paths. Provider-shaped secrets and `.env` withholding are unchanged.
+- **Mask summary.** `shoten preview` prints detections by rule, literal masks and affected files, the most-masked files, withheld secret files, masked path labels and a warning when literal masks are unusually dense (`mask_summary` in `--json`).
+- **`shoten lint --scope .`** — offline footgun lint over the same masked evidence: `SL001` unpinned `npx`/`bunx`/`uvx`/`pnpm dlx` MCP launches or moving tags (`@latest`); `SL002` permission/approval bypass (`bypassPermissions`, `--dangerously-skip-permissions`, `approval_policy = "never"`, `danger-full-access`, VS Code auto-approve, `--yolo`); `SL003` network commands or credential stores (`curl`/`wget`/`nc`, `~/.aws`, `~/.ssh`, `| sh`) in hooks, referenced hook scripts, hook commands and instruction files; `SL004` zero-width, bidirectional and Unicode tag characters in instruction/config files. Table output or `--json`; exit 0 clean, 1 findings at/above `--fail-on` (default `low`), 2 error. A clean lint is not a security pass.
+- **`shoten diff <old> <new>`** — compares two saved bundles (JSON, or a history folder with `bundle.json`) relative to each scope root: added/removed/modified AI-layer paths (including referenced local scripts) by category, added/removed/changed MCP servers, added/removed hook commands, new and resolved coverage gaps, and a warning when the two bundles use different collection modes. Human summary or `--json`; exit 0 no drift, 1 drift, 2 error — usable as a CI re-review trigger.
+
 ## Large repositories and reusable approval bundles (0.2.1–0.2.3)
 
 ```bash
@@ -130,8 +140,8 @@ messages only. Four bounded tools, no generic file read:
 
 | Tool | Purpose |
 |---|---|
-| `shoten_privacy_preview(scope, profile?)` | Same facts as `shoten preview`; no upload, no bundle text. |
-| `shoten_run_scan(scope, confirm_upload, mode?, profile?, wait?)` | Refuses unless `confirm_upload` is `true`; delegates to the CLI upload/poll path. |
+| `shoten_privacy_preview(scope, profile?, full_tree?)` | Same facts as `shoten preview`; no upload, no bundle text. |
+| `shoten_run_scan(scope, confirm_upload, mode?, profile?, wait?, full_tree?)` | Refuses unless `confirm_upload` is `true`; delegates to the CLI upload/poll path. |
 | `shoten_write_profile(scope, exclude_globs?, include_scopes?)` | Writes only `<scope>/.shoten/profile.yaml`; refuses symlinks, `..` and out-of-scope paths. |
 | `shoten_whoami()` | Account, plan, free scans remaining, credits and credential source — never raw keys or tokens. |
 

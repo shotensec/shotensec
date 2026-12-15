@@ -111,10 +111,18 @@ def _glob_list(args, key):
 
 # ---------------------------------------------------------------- tools
 
+def _scope_mode(args):
+    full = args.get('full_tree', False)
+    if not isinstance(full, bool):
+        raise ToolError('full_tree must be a boolean')
+    # 0.2.5: the AI layer is the default; the whole tree needs an explicit opt-in.
+    return 'full-tree' if full else 'ai-layer'
+
+
 def tool_privacy_preview(args):
     scope = _scope_path(args)
     profile = _profile_path(args, scope)
-    bundle = collect([str(scope)], profile=profile, progress=False)
+    bundle = collect([str(scope)], profile=profile, progress=False, scope_mode=_scope_mode(args))
     text = dumps(bundle)
     facts = summarize(bundle, text)
     return {
@@ -137,11 +145,12 @@ def tool_run_scan(args):
     wait = args.get('wait', True)
     if not isinstance(wait, bool):
         raise ToolError('wait must be a boolean')
+    scope_mode = _scope_mode(args)
 
     from . import cloud
     try:
         client = cloud.Client(out=sys.stderr)
-        bundle = collect([str(scope)], profile=profile, progress=False)
+        bundle = collect([str(scope)], profile=profile, progress=False, scope_mode=scope_mode)
         text = dumps(bundle)
         view = client.upload_scan(json.loads(text), mode, wait=wait)
         report_url = view.get('report_url') or cloud.scan_report_url(view.get('id'))
@@ -290,6 +299,8 @@ TOOLS = [
         'inputSchema': _schema({
             'scope': {'type': 'string', 'description': 'Project directory to preview (e.g. "." or an absolute path).'},
             'profile': {'type': 'string', 'description': 'Optional .shoten/profile.yaml path (default: <scope>/.shoten/profile.yaml).'},
+            'full_tree': {'type': 'boolean', 'default': False,
+                          'description': 'Collect every readable file instead of the AI layer (default false).'},
         }, ('scope',)),
         'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False},
     },
@@ -307,6 +318,8 @@ TOOLS = [
             'profile': {'type': 'string', 'description': 'Optional .shoten/profile.yaml path.'},
             'wait': {'type': 'boolean', 'default': True,
                      'description': 'Wait for the report (default true).'},
+            'full_tree': {'type': 'boolean', 'default': False,
+                          'description': 'Collect every readable file instead of the AI layer (default false).'},
         }, ('scope',)),
         'annotations': {'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': True},
     },

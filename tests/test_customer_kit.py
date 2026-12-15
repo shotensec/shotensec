@@ -216,7 +216,9 @@ class PrivacyPreview(unittest.TestCase):
         facts = summarize(
             mcp_server.collect([str(self.root)], progress=False), None)
         lines = plain_english(facts).splitlines()
-        self.assertLessEqual(len(lines), 8)
+        # 0.2.5 adds the collection-mode line and a 3-5 line Mask Summary.
+        self.assertLessEqual(len(lines), 14)
+        self.assertTrue(any(line.strip() == 'Mask summary:' for line in lines))
         self.assertTrue(any('fits under the 64 MB scan limit' in line for line in lines))
 
     def test_run_scan_refuses_without_confirmation_before_any_network(self):
@@ -373,7 +375,7 @@ class PreviewCli(unittest.TestCase):
             'schema', 'uploaded', 'scope', 'totals', 'secret_files', 'secret_files_truncated',
             'secret_directories', 'folders', 'folders_truncated', 'bundle_bytes', 'bundle_human',
             'limit_bytes', 'fits_under_limit', 'known_secret_files_withheld',
-            'inline_values_masked_by_pattern', 'profile'})
+            'inline_values_masked_by_pattern', 'profile', 'mask_summary'})  # mask_summary: 0.2.5
         self.assertNotIn(FAKE_OPENAI, out.getvalue())
 
 

@@ -17,7 +17,10 @@ from .collect import collect, tier1_kind
 from .bundle import BundleError, BundleLimitError, MAX_BUNDLE_BYTES, dumps, loads
 
 
-COMMANDS = ('login', 'whoami', 'status', 'logout', 'scan', 'collect', 'preview', 'skill', 'mcp-server')
+COMMANDS = ('login', 'whoami', 'status', 'logout', 'scan', 'collect', 'preview', 'lint', 'diff', 'skill', 'mcp-server')
+FULL_TREE_HELP = ('collect every readable file under the scope (legacy full-repository walk); '
+                  'default is the AI layer: agent configs, MCP, skills, hooks, rules, model files '
+                  'and local files they reference')
 
 TOP_LEVEL_HELP = """usage: shoten <command> [options]
        shoten --scope <dir> [--dry-run | --out <file>]
@@ -28,6 +31,8 @@ Commands:
   logout    Revoke the session and remove local credentials
   scan      Collect evidence or reuse --bundle and upload (requires --confirm-upload)
   collect   Collect evidence only (same as the flag form below)
+  lint      Offline AI-layer footgun lint (no upload): shoten lint --scope .
+  diff      Offline AI-layer drift between two bundles: shoten diff <old> <new>
 
 Customer kit (for coding agents):
   preview     Plain-English privacy preview of what a scan would send
@@ -37,6 +42,7 @@ Customer kit (for coding agents):
 Collector options (flag form / `collect`):
   --version, -V      print the installed version and exit
   --scope <dir>       folder to inspect (repeatable)
+  --full-tree         collect the whole scope, not just the AI layer (default: AI layer)
   --home              include harness configuration under your home directory
   --system            include installed packages, services and commands
   --dry-run           print exact bundle bytes (also save with --out)
@@ -66,6 +72,10 @@ def main(argv=None):
             return collect_main(rest)
         if command == 'preview':
             return preview_main(rest)
+        if command == 'lint':
+            return lint_main(rest)
+        if command == 'diff':
+            return diff_main(rest)
         if command == 'skill':
             return skill_main(rest)
         if command == 'mcp-server':
@@ -94,6 +104,7 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
         ap.add_argument('--json', action='store_true', help='print structured JSON result (including report_url)')
         ap.add_argument('--idempotency-key')
         ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
+        ap.add_argument('--full-tree', action='store_true', help=FULL_TREE_HELP)
     if command == 'whoami':
         ap.add_argument('--json', action='store_true')
     a = ap.parse_args(argv)
@@ -121,8 +132,8 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
                 ap.error('--confirm-upload is required: nothing is uploaded without it '
                          '(use `shotensec --scope ... --dry-run` to inspect the bundle first)')
             if a.bundle:
-                if a.profile or a.exclude:
-                    ap.error('--profile/--exclude apply to collection; cannot combine with --bundle')
+                if a.profile or a.exclude or a.full_tree:
+                    ap.error('--profile/--exclude/--full-tree apply to collection; cannot combine with --bundle')
                 path = Path(a.bundle).expanduser()
                 fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
                 with os.fdopen(fd, 'rb') as fh:
@@ -135,7 +146,8 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
                 for root in a.scope:
                     if not Path(root).expanduser().exists():
                         ap.error('scope not found')
-                bundle = collect(a.scope, profile=a.profile, exclude=a.exclude)
+                bundle = collect(a.scope, profile=a.profile, exclude=a.exclude,
+                                 scope_mode='full-tree' if a.full_tree else 'ai-layer')
                 text = dumps(bundle)
             view = client.upload_scan(bundle, a.mode, wait=not a.no_wait,
                                       idempotency_key=a.idempotency_key)
@@ -204,6 +216,7 @@ def preview_main(argv=None):
     ap.add_argument('--system', action='store_true')
     ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
     ap.add_argument('--json', action='store_true', help='print the structured summary instead of prose')
+    ap.add_argument('--full-tree', action='store_true', help=FULL_TREE_HELP)
     a = ap.parse_args(argv)
     if not (a.scope or a.home or a.system):
         ap.error('choose --scope, --home or --system')
@@ -212,7 +225,8 @@ def preview_main(argv=None):
         for root in a.scope:
             if not Path(root).expanduser().exists():
                 ap.error('scope not found')
-        bundle = collect(a.scope, a.home, a.system, profile=a.profile, exclude=a.exclude)
+        bundle = collect(a.scope, a.home, a.system, profile=a.profile, exclude=a.exclude,
+                         scope_mode='full-tree' if a.full_tree else 'ai-layer')
         facts = summarize(bundle, dumps(bundle))
         if a.json:
             print(json.dumps(facts, sort_keys=True))
@@ -224,6 +238,62 @@ def preview_main(argv=None):
         return 2
     except (OSError, ValueError, BundleError) as e:
         print(f'preview failed ({type(e).__name__})', file=sys.stderr)
+        return 2
+
+
+def lint_main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog='shoten lint',
+        description='Offline AI-layer footgun lint: unpinned MCP packages, permission bypasses, '
+                    'network/credential commands in hooks or rules, hidden Unicode in instructions. '
+                    'Zero network; nothing is uploaded. Not a security pass.',
+        epilog='Exit codes: 0 no findings at or above --fail-on, 1 findings, 2 error.')
+    ap.add_argument('--scope', action='append', default=[], required=True)
+    ap.add_argument('--exclude', action='append', default=[], help='exclude glob (repeatable); also reads .shotenignore')
+    ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
+    ap.add_argument('--full-tree', action='store_true', help=FULL_TREE_HELP)
+    ap.add_argument('--json', action='store_true', help='print findings as JSON')
+    ap.add_argument('--fail-on', choices=('low', 'medium', 'high'), default='low',
+                    help='lowest severity that makes the exit code 1 (default: low)')
+    a = ap.parse_args(argv)
+    try:
+        from .lint import SEVERITY_ORDER, lint_bundle, render
+        for root in a.scope:
+            if not Path(root).expanduser().exists():
+                ap.error('scope not found')
+        scope = {}
+        bundle = collect(a.scope, profile=a.profile, exclude=a.exclude, progress=False,
+                         scope_mode='full-tree' if a.full_tree else 'ai-layer', scope_report=scope)
+        report = lint_bundle(bundle, referenced=scope.get('referenced_files') or ())
+        print(json.dumps(report, sort_keys=True, ensure_ascii=False) if a.json else render(report))
+        floor = SEVERITY_ORDER[a.fail_on]
+        return 1 if any(SEVERITY_ORDER[f['severity']] >= floor for f in report['findings']) else 0
+    except BundleLimitError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    except (OSError, ValueError, BundleError) as e:
+        print(f'lint failed ({type(e).__name__})', file=sys.stderr)
+        return 2
+
+
+def diff_main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog='shoten diff',
+        description='Offline AI-layer drift between two saved bundles (bundle JSON or a scan '
+                    'history folder containing bundle.json). Nothing is uploaded.',
+        epilog='Exit codes: 0 no AI-layer drift, 1 drift detected, 2 error. '
+               'Use as a CI re-review trigger.')
+    ap.add_argument('old')
+    ap.add_argument('new')
+    ap.add_argument('--json', action='store_true', help='print the structured diff as JSON')
+    a = ap.parse_args(argv)
+    try:
+        from .diff import diff_bundles, read_bundle, render
+        report = diff_bundles(read_bundle(a.old), read_bundle(a.new))
+        print(json.dumps(report, sort_keys=True, ensure_ascii=False) if a.json else render(report))
+        return 1 if report['drift'] else 0
+    except (OSError, ValueError, BundleError) as e:
+        print(f'diff failed ({type(e).__name__})', file=sys.stderr)
         return 2
 
 
@@ -253,6 +323,7 @@ def collect_main(argv=None):
     ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
     ap.add_argument('--out', help='bundle JSON destination')
     ap.add_argument('--dry-run', action='store_true', help='print exact bundle bytes; optionally save with --out for scan --bundle')
+    ap.add_argument('--full-tree', action='store_true', help=FULL_TREE_HELP)
     a = ap.parse_args(argv)
     if not (a.scope or a.home or a.system or a.tools_export):
         ap.error('choose --scope, --home, --system or --tools-export')
@@ -291,7 +362,8 @@ def collect_main(argv=None):
                     ap.error('bundle output cannot replace a protected agent surface')
                 exclusions.append(rel)
         text = dumps(collect(a.scope, a.home, a.system, baseline, a.tools_export, catalog=catalog,
-                             profile=a.profile, exclude=exclusions))
+                             profile=a.profile, exclude=exclusions,
+                             scope_mode='full-tree' if a.full_tree else 'ai-layer'))
         quota = None
         if a.dry_run:
             from . import cloud

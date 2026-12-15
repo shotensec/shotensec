@@ -239,6 +239,88 @@ def tier1_kind(rel):
 
 SECRET_DIR_MAX_ENTRIES = 50
 
+# ---------------------------------------------------------------- AI-layer scope (0.2.5)
+#
+# Default scope: the local AI layer, not the whole repository (Akai Tek Labs /
+# OWASP BLT audit: 1,161 source files were collected when ~16 paths were agent
+# configuration). `--full-tree` restores the legacy full walk explicitly.
+SCOPE_AI_LAYER = 'ai-layer'
+SCOPE_FULL_TREE = 'full-tree'
+SCOPE_MODES = (SCOPE_AI_LAYER, SCOPE_FULL_TREE)
+# Agent/harness directories: everything below them is AI-layer evidence.
+AI_DIRS = frozenset({'.claude', '.cursor', '.codex', '.agents', '.pi', '.kiro', '.windsurf', '.gemini',
+                     '.roo', '.continue', 'skills', '.clinerules', '.junie', '.amazonq', '.trae',
+                     '.augment', '.opencode', '.goose', '.aider', '.devcontainer', '.zed', '.cline'})
+AI_GITHUB_DIRS = frozenset({'workflows', 'instructions', 'prompts', 'chatmodes', 'agents'})
+AI_NAMES = frozenset({
+    'claude.md', 'claude.local.md', 'agents.md', 'gemini.md', 'skill.md', '.mcp.json', 'copilot-instructions.md',
+    '.cursorrules', '.windsurfrules', '.clinerules', '.roomodes', '.goosehints', '.aiderignore', '.cursorignore',
+    '.codeiumignore', '.geminiignore', '.clineignore', '.rooignore', '.copilotignore', '.aider.conf.yml',
+    'opencode.json', 'opencode.jsonc', '.continuerc.json', 'llms.txt', 'conventions.md', '.mcp.json.sample',
+    '.gitignore',  # agent ignore surface: Claude Code / Cursor honour it when deciding what to read
+    # model / inference configuration
+    'modelfile', 'tokenizer_config.json', 'generation_config.json', 'special_tokens_map.json', 'devcontainer.json',
+    # dependency manifests (MCP / AI packages; small, not source code)
+    'package.json', 'pyproject.toml', 'requirements.txt', 'pipfile',
+})
+AI_NAME_GLOBS = ('*mcp*.json', '*mcp*.jsonc', '*mcp*.json5', '*mcp*.toml', '*mcp*.yaml', '*mcp*.yml',
+                 'requirements*.txt', 'docker-compose*.yml', 'docker-compose*.yaml', 'compose*.yml', 'compose*.yaml',
+                 '*.instructions.md', '*.prompt.md', '*.chatmode.md', '*.agent.md', 'chat_template*',
+                 '*director*.py', '*agent*.py', '*ceo*.py')
+AI_SUFFIXES = frozenset({'.jinja', '.jinja2', '.j2', '.prompt'})
+# Files whose text may name a local script the agent runs (hooks, MCP servers).
+REFERENCE_SOURCE_SUFFIXES = frozenset({'.json', '.jsonc', '.json5', '.toml', '.yaml', '.yml', '.md', '.mdc',
+                                       '.sh', '.bash', '.zsh', '.py', '.js', '.mjs', '.cjs', '.ts', ''})
+REFERENCE = re.compile(r'(?<![\w@:/.$-])((?:\$\{?[A-Za-z_]+\}?/|~/|\.{1,2}/|/)?(?:[\w@.+-]+/)*[\w@+-][\w@.+-]*'
+                       r'\.(?:sh|bash|zsh|fish|py|js|mjs|cjs|ts|ps1|rb|pl|lua|php))(?![\w-])')
+PROJECT_VARS = ('CLAUDE_PROJECT_DIR', 'workspaceFolder', 'workspaceRoot', 'PWD', 'PROJECT_ROOT', 'GITHUB_WORKSPACE')
+PROJECT_VAR_TAIL = re.compile(r'\$\{?(?:' + '|'.join(PROJECT_VARS) + r')\}?\\*["\']?$')
+MAX_REFERENCED_FILES = 256
+REFERENCE_DEPTH = 2
+
+
+def _hook_dir(dirs):
+    """Agent/Git hook folders, not application code that happens to say `hooks` (React)."""
+    for i, d in enumerate(dirs):
+        if d in ('.husky', '.githooks'):
+            return True
+        if d == 'hooks' and (i == 0 or dirs[i - 1].startswith('.')):
+            return True
+    return False
+
+
+def ai_layer_path(rel, model_suffixes=None):
+    """True when a scope-relative file path belongs to the local AI layer."""
+    parts = [x for x in str(rel).replace('\\', '/').split('/') if x and x != '.']
+    if not parts:
+        return False
+    dirs, name = parts[:-1], parts[-1]
+    lname = name.lower()
+    suffix = os.path.splitext(lname)[1]
+    # Secrets an agent could read: presence only, contents are never collected.
+    if (secret_file(Path(*parts)) or lname.startswith('.env') or lname == 'git-credentials'
+            or any(secret_directory(d) for d in dirs)):
+        return True
+    if _hook_dir(dirs):
+        return True
+    models = CATALOG['model_suffixes'] if model_suffixes is None else model_suffixes
+    if suffix in models and not any(d in ('site-packages', 'dist-packages', 'node_modules') for d in dirs):
+        return True
+    if suffix in AI_SUFFIXES or lname in AI_NAMES or any(fnmatch.fnmatchcase(lname, g) for g in AI_NAME_GLOBS):
+        return True
+    if any(d in AI_DIRS for d in dirs):
+        return True
+    for i, d in enumerate(dirs):
+        if d == '.github' and (i + 1 < len(dirs) and dirs[i + 1] in AI_GITHUB_DIRS):
+            return True
+        if d == '.vscode' and suffix in ('.json', '.jsonc'):
+            return True
+    return False
+
+
+def ai_layer_dir(rel):
+    return ai_layer_path(str(rel).rstrip('/') + '/_')
+
 
 def secret_directory(part):
     return re.fullmatch(r'\.?[\w-]*secrets?', part, re.I) is not None
@@ -588,7 +670,22 @@ class _TrimBulk(Exception):
 
 def collect(scopes=(), home=False, system=False, baseline=None, tools_export=None, *, catalog=None, version_fn=None, command_fn=None,
             profile=None, exclude=(), max_bundle_bytes=None, progress=True, progress_stream=None,
-            progress_every=1000, progress_interval=2.0):
+            progress_every=1000, progress_interval=2.0, scope_mode=SCOPE_FULL_TREE, scope_report=None):
+    """Collect one masked evidence bundle.
+
+    `scope_mode` is 'ai-layer' (agent configs, MCP, skills, hooks, rules,
+    model/inference files, dependency manifests and local files those configs
+    reference) or 'full-tree' (every readable file). Every user-facing entry
+    point (CLI collect/preview/scan/lint, MCP server) defaults to 'ai-layer'
+    since 0.2.5 and needs an explicit --full-tree; this library default stays
+    'full-tree' so existing programmatic callers keep their contract.
+    `scope_report`, when a dict, receives the scope facts for local display.
+    """
+    if scope_mode not in SCOPE_MODES:
+        raise ValueError('scope_mode must be ai-layer or full-tree')
+    layer_mode = scope_mode == SCOPE_AI_LAYER
+    layer_skipped, referenced, outside_refs = set(), set(), set()
+    policies = {}
     catalog = CATALOG if catalog is None else catalog
     # Catalogs add discovery only; no shell expressions, commands or rule values.
     if set(catalog) != set(CATALOG) or not isinstance(catalog['version'], str) or any(not isinstance(catalog[k], list) or not all(isinstance(v, str) and len(v) < 200 for v in catalog[k]) for k in CATALOG if k != 'version'):
@@ -902,8 +999,17 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             except OSError as e:
                 notes.append(f'secret directory read error ({type(e).__name__}): {current}')
 
-    def walk(root, profile_data=None):
+    def in_layer(p, root, is_dir=False):
+        rel = os.path.relpath(p, root).replace(os.sep, '/')
+        # A scope that is itself an agent folder (`--scope ~/.claude`) keeps its context.
+        for candidate in (rel, f'{root.name}/{rel}', f'{root.parent.name}/{root.name}/{rel}'):
+            if (ai_layer_dir(candidate) if is_dir else ai_layer_path(candidate, catalog['model_suffixes'])):
+                return True
+        return False
+
+    def walk(root, profile_data=None, layer=False):
         policy = filters(root, profile_data)
+        policies[root] = policy
         add(root)
         if not root.is_dir() or root.is_symlink():
             return
@@ -924,7 +1030,9 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                 if verdict == 'drop':
                     continue
                 if verdict == 'keep':
-                    add(child)
+                    if (not layer or name in ('.git', 'node_modules') or in_layer(child, root, is_dir=True)
+                            or (not child.is_symlink() and secret_dir(child))):
+                        add(child)
                     if name == '.git' and not child.is_symlink():
                         for optional in ('config', 'info', 'info/attributes'):
                             if (child / optional).exists():
@@ -962,6 +1070,9 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             for n in names:
                 p = current / n
                 if policy(p, is_dir=False) != 'drop':
+                    if layer and not in_layer(p, root):
+                        layer_skipped.add(os.path.abspath(p))
+                        continue
                     add(p)
     def filters(root, profile_data):
         profile_data = profile_data or {}
@@ -1051,7 +1162,123 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
         return policy
 
     for r in roots:
-        walk(r, profiles.get(r, ({}, {}))[0])
+        walk(r, profiles.get(r, ({}, {}))[0], layer=layer_mode)
+
+    def reference_source(key):
+        p = Path(key)
+        parts = p.parts
+        if 'node_modules' in parts or p.name.lower() in AI_NAMES - {'claude.md', 'claude.local.md', 'agents.md', 'gemini.md',
+                                                                       'skill.md', '.mcp.json', 'copilot-instructions.md',
+                                                                       'opencode.json', 'opencode.jsonc', '.continuerc.json'}:
+            return False
+        if 'workflows' in parts or p.name.lower().startswith(('docker-compose', 'compose')):
+            return False
+        suffix = p.suffix.lower()
+        return suffix in REFERENCE_SOURCE_SUFFIXES or p.name.startswith('.')
+
+    def resolve_reference(token, source, root):
+        bases = None
+        for var in PROJECT_VARS:
+            for prefix in (f'${{{var}}}/', f'${var}/'):
+                if token.startswith(prefix):
+                    token, bases = token[len(prefix):], [root]
+        for prefix in ('${HOME}/', '$HOME/'):
+            if token.startswith(prefix):
+                token = '~/' + token[len(prefix):]
+        if token.startswith('$'):
+            return None   # unknown variable: cannot resolve deterministically
+        if token.startswith('~/'):
+            candidates = [h / token[2:]]
+        elif token.startswith('/'):
+            candidates = [Path(token)]
+        else:
+            if bases is None:
+                bases = [source.parent, root]
+                # `.claude/settings.json` runs hooks from the project folder.
+                bases += [a.parent for a in source.parents if a.name.startswith('.') and str(a).startswith(str(root))]
+            candidates = [b / token for b in bases]
+        for c in candidates:
+            c = Path(os.path.normpath(str(c)))
+            try:
+                ok = c.is_file() and not c.is_symlink()
+            except OSError:
+                ok = False
+            if not ok:
+                continue
+            if any(str(c).startswith(str(r).rstrip(os.sep) + os.sep) for r in roots):
+                if not safe_parent(c.parent):
+                    continue
+                return c
+            outside_refs.add(str(c))
+        return None
+
+    def read_reference_source(key):
+        try:
+            fd = os.open(key, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, 'rb') as fh:
+                st = os.fstat(fh.fileno())
+                if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_TEXT_BYTES:
+                    return ''
+                return fh.read(MAX_TEXT_BYTES).decode('utf-8', 'replace')
+        except OSError:
+            return ''
+
+    if (layer_mode or isinstance(scope_report, dict)) and roots:
+        # Local scripts named by agent configs/hooks/MCP definitions (e.g. a hook
+        # script in .claude/settings.json or a server in .mcp.json) are part of the
+        # AI layer even when they live outside an agent folder. Bounded, local only;
+        # never follows symlinks, never leaves the scope, never reads secrets.
+        def _owner_root(key):
+            return next((r for r in sorted(roots, key=lambda r: -len(str(r)))
+                         if key.startswith(str(r).rstrip(os.sep) + os.sep)), None)
+
+        frontier = sorted(k for k in pending if reference_source(k) and (
+            layer_mode or ((r := _owner_root(k)) is not None and in_layer(Path(k), r))))
+        for _depth in range(REFERENCE_DEPTH):
+            found = []
+            for key in frontier:
+                source = Path(key)
+                root = _owner_root(key)
+                if root is None or source.is_symlink() or not source.is_file():
+                    continue
+                sp = scope_path(source)
+                # Never open secrets or unknown children of secret directories.
+                if (secret_metadata(sp) or secret_container(sp) or secret_file(sp)
+                        or secret_dir(source.parent) or not safe_parent(source.parent)):
+                    continue
+                body = read_reference_source(key)
+                for m in REFERENCE.finditer(body):
+                    if len(referenced) >= MAX_REFERENCED_FILES:
+                        break
+                    token = m.group(1)
+                    # Documented hook form: "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/x.sh"
+                    if token.startswith('/') and PROJECT_VAR_TAIL.search(body, max(0, m.start() - 48), m.start()):
+                        token = '${CLAUDE_PROJECT_DIR}' + token
+                    target = resolve_reference(token, source, root)
+                    if target is None:
+                        continue
+                    tkey = os.path.abspath(target)
+                    target_root = _owner_root(tkey)
+                    if target_root is None or tkey in referenced:
+                        continue
+                    if layer_mode:
+                        if tkey in pending:
+                            continue
+                    elif in_layer(target, target_root):
+                        continue
+                    policy = policies.get(target_root)
+                    if policy is not None and policy(target, is_dir=False, record=False) == 'drop':
+                        continue
+                    if layer_mode:
+                        add(target, explicit=True)
+                    referenced.add(tkey)
+                    found.append(tkey)
+            frontier = sorted(found)
+            if not frontier:
+                break
+        if layer_mode and len(referenced) >= MAX_REFERENCED_FILES:
+            notes.append(f'referenced local file limit reached ({MAX_REFERENCED_FILES}); further references not collected')
+        layer_skipped -= referenced
     if home:
         for name in HOME_FILES:
             p = h / name
@@ -1168,6 +1395,22 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             return {k: clean_input(x, k) for k,x in v.items()}
         return v
     base = clean_input(base)
+    if roots:
+        if layer_mode:
+            notes.append(f'collection mode: ai-layer; {len(layer_skipped)} non-AI-layer file(s) skipped; '
+                         f'{len(referenced)} referenced local file(s) included; '
+                         'use --full-tree to collect the whole scope')
+            if outside_refs:
+                notes.append(f'{len(outside_refs)} referenced local file(s) outside the scope not collected')
+        else:
+            notes.append('collection mode: full-tree; every readable file under the scope (explicit --full-tree)')
+    if isinstance(scope_report, dict):
+        root_prefixes_sorted = sorted((str(r).rstrip(os.sep) + os.sep for r in roots), key=len, reverse=True)
+        def _rel(k):
+            return next((k[len(pref):] for pref in root_prefixes_sorted if k.startswith(pref)), k)
+        scope_report.update(mode=scope_mode if roots else None, skipped_files=len(layer_skipped),
+                            referenced_files=sorted(_rel(k) for k in referenced),
+                            outside_scope_references=len(outside_refs))
     if profile_state['tier1_kept']:
         notes.append(f"profile tried to hide {len(profile_state['tier1_kept'])} Tier-1 agent surface(s); "
                      f"kept for the scan: {', '.join(sorted(profile_state['tier1_kept'])[:5])}")
