@@ -187,7 +187,8 @@ def test_bait_lint_flags_every_planted_footgun(bait):
     assert sl3['severity'] == 'high' and sl3['line'] == 2
     assert ('SL004', 'CLAUDE.md') in hits                       # zero-width
     pinned = [f for f in report['findings'] if 'mcp-remote' in f['message']]
-    assert pinned == [], 'mcp-remote@0.1.15 is pinned; SL001 is about unpinned launches'
+    # SL001 is about unpinned launches; 0.2.6 adds SL005 for the known-bad pin.
+    assert [f['rule'] for f in pinned] == ['SL005'], pinned
     zw = next(f for f in report['findings'] if f['rule'] == 'SL004')
     assert zw['line'] == 2 and 'ZERO WIDTH SPACE' in zw['message']
     assert report['unreadable'] == (['.cursor/rules/locked.mdc'] if os.geteuid() != 0 else [])
@@ -428,7 +429,7 @@ def test_bundle_contract_unchanged_for_hosted_compatibility(monorepo):
     bundle = collect([monorepo], progress=False, scope_mode='ai-layer')
     assert set(bundle) <= {'schema_version', 'collector', 'scope', 'files', 'system', 'inputs', 'collection', 'profile'}
     assert set(bundle['collector']) == {'version', 'catalog_version', 'catalog_sha256'}
-    assert bundle['collector']['version'] == '0.2.5'
+    assert bundle['collector']['version'] == '0.2.6'
     validate(loads(dumps(bundle)))
 
 

@@ -15,6 +15,18 @@ Add `--home` or `--system` only for an authorized scope. `--home` reads supporte
 
 Use `--tools-export <file>` for an operator-supplied MCP tool export and `--baseline <file>` for the previous scan or an intended deny policy. Nothing is fetched. A replacement public discovery catalog can be supplied with `--catalog <json>`; its fields match `CATALOG` in `shotensec/collect.py`. Catalogs contain discovery data, never commands, private floors or attack patterns. Remote catalog fetching awaits Phase 3.
 
+## Re-test fixes (0.2.6)
+
+Prompted by Akai Tek Labs' re-test of 0.2.5 on the OWASP BLT monorepo and the synthetic bait repo.
+
+- **`.env.example` / `.env.sample` / `.env.template`.** Plain config placeholders (`PORT=8000`, `DEBUG=true`, `LOG_LEVEL=info`, `BLT_API_BASE_URL=http://localhost:8000`) stay readable. A value is still masked when its key name looks like a credential (`KEY`, `SECRET`, `TOKEN`, `PASS`, `PWD`, `AUTH`, `CRED`, `PRIVATE`, `DSN`, `WEBHOOK`, `SIGNING`, `SALT`, `CERT`, `COOKIE`, `SESSION`, `DATABASE`/`REDIS`/`MONGO` URLs, …) or when the value has a credential shape whatever the key (provider pattern, URL credentials, high entropy, letters plus digits/symbols). Real `.env` files stay withheld. An inline `# comment` never makes a value look like a placeholder, and a value starting with `/` or `~` is spared only when it is a plain path, not a base64 key (this path rule now also applies to secret-named keys and MCP `env` values in ordinary files).
+- **Repository slugs are not bundle-wide secrets.** A value such as `owasp-blt/blt` (or a relative path) learned under a secret-looking key is masked where it was assigned and in that file only; it is no longer scrubbed from other files (for example GitLab issue URLs in `--full-tree`). Base64-style keys containing `/` and passwords such as `Summer/2024` are still scrubbed everywhere.
+- **`lint` SL003 precision.** In hook and referenced scripts, `echo`/`printf` arguments and `#` comments are not treated as commands (`echo " curl http://localhost:8787"` is not flagged). Pipes, `;`/`&&`, `$( )`, backticks, process substitution and redirections such as `> /dev/tcp/…` are still checked. Findings name the origin: `hook`, `referenced script` or `hook command`.
+- **`lint` SL003 in skills and instructions.** A skill or instruction that names a credential store (`~/.ssh/id_rsa`, `~/.aws/credentials`, `~/.netrc`, …) is now reported (`medium`; `low` with guard wording such as "never read …"); with a network command it is `high`.
+- **`lint` SL005 known-bad MCP versions.** Exact pins of an MCP package with a published advisory are flagged `high`, in MCP launches, skills/instructions and `package.json`. Offline table: `mcp-remote` 0.0.5–0.1.15 (CVE-2025-6514, fixed 0.1.16) and `postmark-mcp` ≥ 1.0.16 (OSV MAL-2025-47604). It is a small curated list, not a vulnerability feed.
+
+The bundle format is unchanged (`bundle.py` is byte-identical to 0.2.4). Repro: `tests/test_akai_026.py`.
+
 ## AI-layer scope, mask summary, lint and diff (0.2.5)
 
 Prompted by an independent offline audit (Akai Tek Labs, OWASP `#shameless-plugs`) of 0.2.4 on a synthetic bait repo and on the OWASP BLT monorepo.

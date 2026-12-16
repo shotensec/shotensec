@@ -60,7 +60,9 @@ files and local scripts they reference); the preview states the collection mode 
 other files were skipped. Add `--full-tree` only if the user explicitly asks for the whole
 repository. Relay the preview's Mask summary too; if it warns that literal masks are unusually
 dense, show the most-masked files so the user can check for an ordinary word being masked.
-`shoten lint --scope .` is a free, offline footgun check that uploads nothing.
+`shoten lint --scope .` is a free, offline footgun check that uploads nothing (unpinned or
+known-vulnerable MCP packages, permission bypasses, network/credential-store use in hooks,
+scripts and skills, hidden Unicode). A clean lint is not a security pass.
 
 Masking is pattern-based and may miss unlabelled personal or confidential text. Ask the user to
 review the scope before approving upload. Never paste raw JSON or the bundle into the chat. If the preview fails, show the error and stop.

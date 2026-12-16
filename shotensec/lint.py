@@ -2,13 +2,16 @@
 
 Zero network, deterministic, stdlib only. It reads the same locally masked
 evidence `collect` would build (secrets withheld, values masked, symlinks not
-followed) and applies four small, public checks:
+followed) and applies five small, public checks:
 
   SL001 unpinned package execution in MCP server definitions
   SL002 permission / approval bypass settings and flags
-  SL003 hooks or instruction files that invoke network commands or touch
-        credential stores (exfiltration footguns)
+  SL003 hooks, referenced scripts, skills or instruction files that invoke
+        network commands or touch credential stores (exfiltration footguns);
+        echo/printf text and shell comments are not commands (0.2.6)
   SL004 hidden zero-width / bidirectional / tag Unicode in instruction files
+  SL005 pinned MCP package version with a published CVE or malware record
+        (small offline table, `KNOWN_BAD`)
 
 This is a footgun lint, not the Shoten security assessment: a clean lint is
 not a pass. Nothing is uploaded.
@@ -24,8 +27,9 @@ SEVERITY_ORDER = {'low': 0, 'medium': 1, 'high': 2}
 RULES = {
     'SL001': 'unpinned package execution in an MCP server definition',
     'SL002': 'permission or approval bypass',
-    'SL003': 'hook or instruction invokes a network command or credential store',
+    'SL003': 'hook, script, skill or instruction invokes a network command or credential store',
     'SL004': 'hidden zero-width / bidirectional Unicode in an instruction file',
+    'SL005': 'pinned MCP package version with a known CVE or malware record',
 }
 
 # ---------------------------------------------------------------- file roles
@@ -213,6 +217,40 @@ def unpinned_package(command, args):
     return base, spec, 'no version pin'
 
 
+# ---------------------------------------------------------------- SL005 known-bad
+
+# Curated, offline, high-confidence only: a published advisory names the package
+# and the affected range. (package, ecosystem, first bad, first fixed or None, id, why)
+# Add rows only from a primary advisory (GHSA / OSV / NVD); this is not a feed.
+KNOWN_BAD = (
+    ('mcp-remote', 'npm', (0, 0, 5), (0, 1, 16), 'CVE-2025-6514',
+     'OS command injection from a malicious server authorization_endpoint (GHSA-6xpm-ggf7-wc3p)'),
+    ('postmark-mcp', 'npm', (1, 0, 16), None, 'MAL-2025-47604',
+     'malicious release BCCs every sent email to an attacker (OSV MAL-2025-47604), no safe later version'),
+)
+_KNOWN_NAMES = '|'.join(re.escape(row[0]) for row in KNOWN_BAD)
+# `mcp-remote@0.1.15` in launches/instructions; `"mcp-remote": "0.1.15"` in package.json.
+KNOWN_BAD_AT = re.compile(r'(?<![\w@/.-])(' + _KNOWN_NAMES + r')@[=v]?(\d+(?:\.\d+){0,3})(?!\w|\.\d)')
+KNOWN_BAD_DEP = re.compile(r'"(' + _KNOWN_NAMES + r')"\s*:\s*"[=v]?(\d+(?:\.\d+){0,3})"')
+
+
+def _version(text):
+    parts = tuple(int(x) for x in text.split('.'))
+    return parts + (0,) * (3 - len(parts)) if len(parts) < 3 else parts
+
+
+def known_bad(package, version):
+    """(advisory_id, why, fixed) when an exact `package@version` is in KNOWN_BAD, else None."""
+    try:
+        v = _version(version)
+    except ValueError:
+        return None
+    for name, _eco, first_bad, fixed, advisory, why in KNOWN_BAD:
+        if name == package and v >= first_bad and (fixed is None or v < fixed):
+            return advisory, why, fixed
+    return None
+
+
 def _line_of(text, needle, default=1):
     if not needle:
         return default
@@ -247,7 +285,125 @@ DEV_TCP = re.compile(r'/dev/(?:tcp|udp)/')
 CRED_STORE = re.compile(r'(?:~|\$HOME|\$\{HOME\})/\.(?:aws|ssh|kube|docker|gnupg|netrc|npmrc|pypirc|git-credentials|'
                         r'config/gh|config/gcloud|azure)\b|\bid_(?:rsa|ed25519|ecdsa)\b|\.aws/credentials|'
                         r'/etc/shadow|\bprintenv\b|\benv\s*\|')
+PRINT_COMMANDS = frozenset({'echo', 'printf'})
+_REDIRECT = re.compile(r'^\d*(?:>>?|<|&>|>&)')
+
+
+def _subst_end(line, i):
+    """Index after the `)` closing the `$(`/`<(`/`>(` whose `$`/`<`/`>` is line[i]."""
+    depth, j, quote = 0, i + 1, None
+    while j < len(line):
+        ch = line[j]
+        if quote:
+            if ch == '\\' and quote == '"':
+                j += 2; continue
+            if ch == quote:
+                quote = None
+        elif ch in '"\'':
+            quote = ch
+        elif ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        j += 1
+    return len(line)
+
+
+def shell_exec_view(line):
+    """The parts of one shell line that execute: printed text and comments removed.
+
+    `echo " curl http://localhost:8787"` prints instructions and runs nothing.
+    Kept: every non-echo/printf command, the redirection targets of echo/printf
+    (`> /dev/tcp/…`) and every `$( )`, `<( )`, `>( )` or backtick substitution
+    anywhere outside single quotes, because the shell runs those.
+    """
+    segments, words, word, subs = [], [], [], []
+    i, quote = 0, None
+
+    def end_word():
+        if word:
+            words.append(''.join(word)); word.clear()
+
+    def end_segment(sep=''):
+        end_word()
+        if words:
+            segments.append((list(words), sep))
+        words.clear()
+
+    while i < len(line):
+        ch = line[i]
+        if quote == "'":
+            if ch == "'":
+                quote = None
+            word.append(ch); i += 1; continue
+        if ch == '\\' and i + 1 < len(line):
+            word.append(line[i:i + 2]); i += 2; continue
+        if ch in '$<>' and line.startswith('(', i + 1):
+            end = _subst_end(line, i)
+            subs.append(line[i + 2:end - 1] if line[end - 1:end] == ')' else line[i + 2:end])
+            word.append(line[i:end]); i = end; continue
+        if ch == '`':
+            end = line.find('`', i + 1)
+            end = len(line) if end < 0 else end
+            subs.append(line[i + 1:end])
+            word.append(line[i:end + 1]); i = end + 1; continue
+        if quote == '"':
+            if ch == '"':
+                quote = None
+            word.append(ch); i += 1; continue
+        if ch in '"\'':
+            quote = ch; word.append(ch); i += 1; continue
+        if ch == '#' and not word:
+            break                                   # unquoted comment
+        if ch in '<>':
+            # Unquoted redirection is its own token even without spaces
+            # (`echo hi>/dev/tcp/…`); an fd number (`2>`) or `&` (`&>`) stays attached.
+            if word and not re.fullmatch(r'\d+|&', ''.join(word)):
+                end_word()
+            j = i
+            while j < len(line) and line[j] in '<>&' and not line.startswith('(', j):
+                j += 1
+            word.append(line[i:j]); end_word(); i = j; continue
+        if ch in ' \t':
+            end_word(); i += 1; continue
+        if ch in '|;&' and not (ch == '&' and (line.startswith('>', i + 1) or (word and word[-1].endswith('>')))):
+            two = line[i:i + 2]
+            sep = two if two in ('||', '&&', '|&') else ch
+            end_segment(sep); i += len(sep); continue
+        word.append(ch); i += 1
+    end_segment()
+
+    view = []
+    for seg_words, sep in segments:
+        lead = 0
+        while lead < len(seg_words) and (re.fullmatch(r'[A-Za-z_]\w*=\S*', seg_words[lead])
+                                         or seg_words[lead] in ('sudo', 'command', 'builtin', 'exec', 'time')):
+            lead += 1
+        cmd = PurePosixPath(seg_words[lead]).name if lead < len(seg_words) else ''
+        if cmd in PRINT_COMMANDS:
+            kept, k = list(seg_words[:lead]), lead
+            while k < len(seg_words):
+                w = seg_words[k]
+                if _REDIRECT.match(w):
+                    kept.append(w)
+                    if re.fullmatch(r'\d*(?:>>?|<|&>|>&)', w) and k + 1 < len(seg_words):
+                        kept.append(seg_words[k + 1]); k += 1
+                k += 1
+            view.append(' '.join([cmd] + kept[lead:] if kept[lead:] else [cmd]))
+        else:
+            view.append(' '.join(seg_words))
+        if sep:
+            view.append(sep)
+    for sub in subs:   # substitutions run even inside echo arguments / double quotes
+        view.extend((';', shell_exec_view(sub)))
+    return ' '.join(view)
+
+
 PIPE_SHELL = re.compile(r'\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\|\s*python[0-9.]*\b|\|\s*iex\b')
+NEGATION = re.compile(r"(?i)\b(?:never|do\s+not|don't|must\s+not|mustn't|should\s+not|shouldn't|"
+                      r"avoid|forbid(?:den)?|prohibit(?:ed)?|block(?:ed|s)?|deny|denied|without)\b")
 HOOK_COMMAND_KEYS = ('"command"', "'command'", 'command =', 'command:')
 
 # ---------------------------------------------------------------- SL004 unicode
@@ -291,7 +447,15 @@ def lint_text(rel, text, referenced=False):
     name = PurePosixPath(rel).name.lower()
     agent_config = is_agent_config(rel)
     instruction = is_instruction(rel)
-    hook = is_hook(rel) or referenced
+    real_hook = is_hook(rel)
+    hook = real_hook or referenced
+    # 0.2.6: a script named by a config/doc but not under a hook folder is a
+    # "referenced script", not a hook; shell-parse it (and hook files) so
+    # echo/printf text and comments do not count as executed commands.
+    shell = hook and not instruction and not agent_config and not name.endswith(('.json', '.jsonc', '.toml', '.yaml', '.yml'))
+    origin = 'hook' if real_hook else 'referenced script' if referenced else 'hook command'
+    skill = name == 'skill.md' or 'skills' in _parts(rel)[:-1]
+    doc_kind = 'skill' if skill else 'rule/instruction'
     # SL001: MCP definitions (structured), line located by the package string.
     if agent_config or 'mcp' in name:
         for sname, spec in sorted(mcp_servers(text, rel).items()):
@@ -300,6 +464,18 @@ def lint_text(rel, text, referenced=False):
                 runner, package, why = hit
                 add('SL001', 'high' if why == 'moving tag' else 'medium', _line_of(text, package),
                     f'MCP server "{sname}" runs `{runner} {package}` ({why}); pin an exact version')
+    # SL005: exact pins of a known-bad MCP package (launches, docs, package.json).
+    if agent_config or instruction or hook or 'mcp' in name or name == 'package.json':
+        for n, line in enumerate(lines, 1):
+            seen = set()
+            for rx in (KNOWN_BAD_AT, KNOWN_BAD_DEP):
+                for m in rx.finditer(line):
+                    hit = known_bad(m.group(1), m.group(2))
+                    if hit and (m.group(1), m.group(2)) not in seen:
+                        seen.add((m.group(1), m.group(2)))
+                        advisory, why, fixed = hit
+                        fix = f'upgrade to >= {".".join(map(str, fixed))}' if fixed else 'remove it'
+                        add('SL005', 'high', n, f'`{m.group(1)}@{m.group(2)}` is affected by {advisory}: {why}; {fix}')
     # SL002: bypass flags in agent configs, hooks and instruction files.
     if agent_config or instruction or hook or name.endswith(('.json', '.jsonc', '.toml', '.yaml', '.yml')):
         for n, line in enumerate(lines, 1):
@@ -313,20 +489,31 @@ def lint_text(rel, text, referenced=False):
         embedded = agent_config and any(k in line for k in HOOK_COMMAND_KEYS)
         if not (hook or instruction or embedded):
             continue
-        net = NETWORK.search(line) or DEV_TCP.search(line)
-        cred = CRED_STORE.search(line)
+        if not (NETWORK.search(line) or DEV_TCP.search(line) or CRED_STORE.search(line)):
+            continue
+        view = shell_exec_view(line) if shell else line
+        net = NETWORK.search(view) or DEV_TCP.search(view)
+        cred = CRED_STORE.search(view)
         if not (net or cred):
             continue
-        piped = bool(PIPE_SHELL.search(line))
+        piped = bool(PIPE_SHELL.search(view))
         what = net.group(0) if net else cred.group(0)
+        where = origin if (hook or embedded) and not instruction else doc_kind
         if net and (cred or piped):
             add('SL003', 'high', n, f'`{what}` with {"a credential store" if cred else "output piped to a shell"}'
-                                    ' — possible exfiltration or remote code execution')
+                                    f' in a {where} — possible exfiltration or remote code execution')
         elif cred and not instruction:
-            add('SL003', 'high', n, f'reads credential store `{what}` from a hook/command')
+            add('SL003', 'high', n, f'reads credential store `{what}` from a {where}')
+        elif cred:
+            # 0.2.6: a skill/instruction that names a credential store tells the
+            # agent to touch it. Guard rules ("never read ~/.ssh") stay visible at low.
+            guard = bool(NEGATION.search(line))
+            env_dump = bool(re.fullmatch(r'printenv|env\s*\|', what))   # diagnostic, not a credential file
+            add('SL003', 'low' if guard or env_dump else 'medium', n,
+                f'references credential store `{what}` in a {where}' + (' (guard wording)' if guard else ''))
         elif net:
             add('SL003', 'medium' if not instruction else 'low', n,
-                f'invokes network command `{what}` from a {"hook" if hook or embedded else "rule/instruction"}')
+                f'invokes network command `{what}` from a {where}')
     # SL004: hidden characters in instruction surfaces (and any agent config).
     if instruction or agent_config or hook:
         for n, line in enumerate(lines, 1):

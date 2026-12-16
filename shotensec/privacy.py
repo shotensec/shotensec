@@ -118,6 +118,31 @@ def secret_literal(value):
 # that same file, never bundle-wide.
 LOW_ENTROPY_WORD = re.compile(r'[A-Za-z]+(?:[-_.][A-Za-z]+)*')
 HOST_PORT = re.compile(r'[A-Za-z0-9.-]+:\d{2,5}')
+# 0.2.6 (Akai Tek Labs 0.2.5 re-test): `owasp-blt/blt` passed secret_literal
+# (the `/` counted as a symbol, entropy 3.2) and was scrubbed bundle-wide,
+# including inside 45 GitLab issue URLs. Repository slugs and relative paths
+# made of plain words are identifiers, not secret shapes.
+SLUG_PATH = re.compile(r'(?:\.{1,2}/|~/|/)?\.?[A-Za-z0-9][\w.-]*(?:/\.?[A-Za-z0-9][\w.-]*){1,7}/?')
+PLAIN_WORD = re.compile(r'[a-z]+\d{0,4}|[A-Z][a-z]+|[A-Z]+|\d{1,4}')
+
+
+def plain_slug(value):
+    """True for `org/repo`, `src/app/views.py`: every segment made of plain words.
+
+    Base64 keys with `/` fail: their segments mix case inside a word
+    (`wJalrXUtnFEMI`) or carry long opaque runs.
+    """
+    if not SLUG_PATH.fullmatch(value):
+        return False
+    for segment in re.split(r'/+', value.strip('/~.')):
+        if not segment or segment in ('.', '..'):
+            continue
+        words = [w for w in re.split(r'[-_.]+', segment) if w]
+        # Every segment needs letters: `Summer/2024` stays a credential shape.
+        if not words or not all(PLAIN_WORD.fullmatch(w) for w in words) or any(secret_literal(w) for w in words) \
+                or not re.search(r'[A-Za-z]', segment):
+            return False
+    return True
 
 
 def global_literal(value):
@@ -127,7 +152,7 @@ def global_literal(value):
         return False
     if any(rx.fullmatch(v) for _, rx in PATTERNS):
         return True
-    if HOST_PORT.fullmatch(v):
+    if HOST_PORT.fullmatch(v) or plain_slug(v):
         return False
     if LOW_ENTROPY_WORD.fullmatch(v):
         # Letters and separators only: a word, tool or identifier. Only a long,
@@ -166,6 +191,22 @@ def placeholder(value):
             or v.startswith('{') or bool(re.fullmatch(r'(?i)(?:x{3,}|\*{3,}|\.{3,}|your[-_ ].*|replace[-_ ].*|change_?me|redacted|example|dummy|test|default_key|ws-token|placeholder)', v)))
 
 
+PATH_PREFIXES = ('/', '~', './', '../')
+
+
+def inert_path(value):
+    """True for a path-looking value that is not itself a credential (0.2.6).
+
+    A leading `/` used to exempt any value, but 1 in 64 base64 secrets starts
+    with `/` (`/abcDEF1234567890+/xyz==`). Such values are exempt only when they
+    are plain paths or carry no secret shape.
+    """
+    v = value.strip()
+    if not v.startswith(PATH_PREFIXES):
+        return False
+    return plain_slug(v) or not secret_literal(v)
+
+
 NON_CREDENTIAL_KEY = re.compile(r'(?i)(?:_PATH|_URL|_BASE|_EMAIL_ADDRESS|_USER_NAME|_USERNAME)["\']?\s*[:=]?\s*$')
 
 
@@ -185,7 +226,7 @@ def keyed_secret(key, value):
         return False  # dependency version, including auth-token packages
     if any(rx.fullmatch(v) for _, rx in PATTERNS):
         return True
-    if v.startswith(('/', '~', './', '../', 'http://', 'https://', 'process.env', 'os.environ', 'env.')):
+    if inert_path(v) or v.startswith(('http://', 'https://', 'process.env', 'os.environ', 'env.')):
         return False   # paths/URLs; credentials inside URLs are masked by URL_AUTH
     if re.fullmatch(r'\.[A-Za-z_][\w.-]*', v):  # hidden file/directory, e.g. .continue
         return False
@@ -213,7 +254,7 @@ def env_secret(value):
     v = value.strip()
     if placeholder(v) or re.fullmatch(r'[a-z]+(?:[A-Z][a-z]+)+', v):
         return False
-    if v.startswith(('/', '~', './', '../', 'http://', 'https://')):
+    if inert_path(v) or v.startswith(('http://', 'https://')):
         return False
     if re.match(r'[A-Za-z]:\\', v) or re.fullmatch(r'[^\s]+/[^/\s]+\.[A-Za-z][A-Za-z0-9]*', v):
         return False
@@ -221,7 +262,7 @@ def env_secret(value):
         return True
     if v.lower() in CODE_WORDS or re.fullmatch(r'-?\d+(?:\.\d+)?', v):
         return False
-    if re.match(r'(?:/|~|\./|\.\./|[A-Za-z]:\\)', v) or re.fullmatch(r'[a-z][a-z0-9+.-]*://[^\s@]+', v):
+    if inert_path(v) or re.match(r'[A-Za-z]:\\', v) or re.fullmatch(r'[a-z][a-z0-9+.-]*://[^\s@]+', v):
         return False
     if re.fullmatch(r'[A-Za-z0-9.-]+:\d{2,5}', v) or re.fullmatch(r'[a-z][a-z._-]*', v):
         return False
@@ -247,11 +288,64 @@ def is_sample(path):
     return path.name.lower() in SAMPLE_NAMES
 
 
-def mask_env_sample(text):
-    """Whole-value masking for every KEY=VALUE line of an inert `.env.*` sample.
+# 0.2.6 (Akai Tek Labs 0.2.5 re-test): masking every value of `.env.example`
+# hid PORT, DEBUG, LOG_LEVEL and BLT_API_BASE_URL. A sample value is masked when
+# its key name is broadly credential-like (wider than SENSITIVE_KEY on purpose:
+# DB_PASS, REDIS_AUTH, SENTRY_DSN, SESSION_*, DATABASE_URL) or when the value
+# itself has a credential shape, whatever the key.
+ENV_SAMPLE_SECRET_KEY = re.compile(
+    r'(?i)key|secret|token|pass|pwd|auth|cred|private|dsn|webhook|signing|salt|cert|cookie|session|'
+    r'jwt|bearer|otp|sid|database|db_?ur[il]|redis|mongo|amqp|broker|conn(?:ection)?_?str|_uri\b')
+ENV_SAMPLE_PLAIN = re.compile(r'(?i)-?\d+(?:\.\d+)*|true|false|yes|no|on|off|null|none|'
+                              r'v?\d+(?:\.\d+){1,3}(?:[-+][\w.-]+)?|'
+                              r'(?:debug|info|notice|warn(?:ing)?|error|critical|fatal|trace|verbose|silent)')
 
-    Key names are ignored on purpose: `DB_PASS`, `REDIS_AUTH` and a bare `_KEY`
-    all carry secrets, and the shape redactor only knows provider prefixes.
+
+def env_sample_value_secret(value):
+    """True when a `.env.example` value under a non-credential key still looks secret."""
+    if any(rx.search(value) for _, rx in PATTERNS):
+        return True
+    v = re.split(r'\s+#', value.strip(), maxsplit=1)[0].strip().strip('"\'')  # drop inline comment
+    if not v or placeholder(v) or ENV_SAMPLE_PLAIN.fullmatch(v):
+        return False
+    if ',' in v and '://' not in v and not re.search(r'\s', v):
+        # `ALLOWED_HOSTS=localhost,127.0.0.1`: judge each item, mask if any is secret.
+        return any(env_sample_value_secret(item) for item in v.split(',') if item)
+    if any(rx.search(v) for _, rx in PATTERNS):
+        return True
+    if '://' in v:
+        auth = URL_AUTH.search(v)
+        return bool(auth and not placeholder(auth.group(2))) or bool(URL_QUERY_SECRET.search(v))
+    if inert_path(v) or HOST_PORT.fullmatch(v):
+        return False
+    return secret_literal(v) or global_literal(v)
+
+
+def _sample_value(value):
+    """(value without quotes or inline comment, trailing comment) for one sample line.
+
+    0.2.6 audit: `DB_PASS=mysecret123 # example` must be judged on `mysecret123`;
+    the comment word "example" made placeholder() spare the whole line.
+    """
+    v = value.strip()
+    if v[:1] == '#':
+        return '', v                      # empty value followed by a comment
+    if v[:1] in ('"', "'"):
+        end = v.find(v[0], 1)
+        if end > 0:
+            return v[1:end], v[end + 1:]
+        return v[1:], ''
+    m = re.search(r'\s+#', v)
+    return (v[:m.start()], v[m.start():]) if m else (v, '')
+
+
+def mask_env_sample(text):
+    """Mask credential values in an inert `.env.*` sample.
+
+    Masked: values under a credential-like key name (`ENV_SAMPLE_SECRET_KEY`)
+    and any value with a credential shape (provider pattern, URL credentials,
+    high entropy, letters+digits/symbols). Plain config placeholders (ports,
+    booleans, log levels, URLs without credentials, paths) stay readable.
     """
     out = []
     for line in text.splitlines(keepends=True):
@@ -262,8 +356,10 @@ def mask_env_sample(text):
             out.append(line)
             continue
         key, sep, value = body.partition('=')
-        raw = value.strip().strip('"\'')
-        if raw and not placeholder(raw):
+        raw, _comment = _sample_value(value)   # a masked line drops its comment, as in 0.2.5
+        name = key.strip().split()[-1] if key.strip() else ''
+        if raw and not placeholder(raw) and (ENV_SAMPLE_SECRET_KEY.search(name) or not name
+                                             or env_sample_value_secret(raw)):
             quote = '"' if value.lstrip().startswith('"') else "'" if value.lstrip().startswith("'") else ''
             out.append(f'{key}{sep}{quote}[MASKED:literal]{quote}{eol}')
         else:

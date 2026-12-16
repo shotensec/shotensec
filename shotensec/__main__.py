@@ -244,8 +244,8 @@ def preview_main(argv=None):
 def lint_main(argv=None):
     ap = argparse.ArgumentParser(
         prog='shoten lint',
-        description='Offline AI-layer footgun lint: unpinned MCP packages, permission bypasses, '
-                    'network/credential commands in hooks or rules, hidden Unicode in instructions. '
+        description='Offline AI-layer footgun lint: unpinned or known-vulnerable MCP packages, permission '
+                    'bypasses, network/credential commands in hooks, scripts, skills or rules, hidden Unicode. '
                     'Zero network; nothing is uploaded. Not a security pass.',
         epilog='Exit codes: 0 no findings at or above --fail-on, 1 findings, 2 error.')
     ap.add_argument('--scope', action='append', default=[], required=True)
