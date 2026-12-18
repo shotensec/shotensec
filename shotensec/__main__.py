@@ -45,7 +45,7 @@ Collector options (flag form / `collect`):
   --full-tree         collect the whole scope, not just the AI layer (default: AI layer)
   --home              include harness configuration under your home directory
   --system            include installed packages, services and commands
-  --dry-run           print exact bundle bytes (also save with --out)
+  --dry-run           print exact bundle bytes, offline (also save with --out)
   --out <file>        write the bundle here (required unless --dry-run)
   --exclude <glob>    skip matching paths (repeatable); also reads .shotenignore
   --profile <file>    explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)
@@ -90,7 +90,7 @@ def cloud_main(command, argv, env=None, transport=None, sleep=None):
         command = 'whoami'
     ap = argparse.ArgumentParser(prog=f'shotensec {command}')
     if command == 'login':
-        ap.add_argument('--client-name', help='label shown on the approval page (ASCII, <=64)')
+        ap.add_argument('--client-name', help='label shown on the approval page (ASCII, <=64; default: shotensec-cli, no hostname)')
     if command == 'scan':
         source = ap.add_mutually_exclusive_group(required=True)
         source.add_argument('--scope', action='append')
@@ -322,7 +322,7 @@ def collect_main(argv=None):
     ap.add_argument('--catalog', help='local replacement discovery catalog')
     ap.add_argument('--profile', help='explicit .shoten/profile.yaml (default: <scope>/.shoten/profile.yaml)')
     ap.add_argument('--out', help='bundle JSON destination')
-    ap.add_argument('--dry-run', action='store_true', help='print exact bundle bytes; optionally save with --out for scan --bundle')
+    ap.add_argument('--dry-run', action='store_true', help='print exact bundle bytes, fully offline (no account request); optionally save with --out for scan --bundle')
     ap.add_argument('--full-tree', action='store_true', help=FULL_TREE_HELP)
     a = ap.parse_args(argv)
     if not (a.scope or a.home or a.system or a.tools_export):
@@ -364,10 +364,9 @@ def collect_main(argv=None):
         text = dumps(collect(a.scope, a.home, a.system, baseline, a.tools_export, catalog=catalog,
                              profile=a.profile, exclude=exclusions,
                              scope_mode='full-tree' if a.full_tree else 'ai-layer'))
-        quota = None
+        # 0.2.7: --dry-run is fully offline in every login state. Live quota is an
+        # explicit online command (`shoten status`).
         if a.dry_run:
-            from . import cloud
-            quota = cloud.Client().print_quota_best_effort()
             sys.stdout.write(text)
         if a.out:
             # Private, exclusive creation; a rerun never overwrites an unseen bundle.
@@ -381,11 +380,8 @@ def collect_main(argv=None):
                 raise ValueError('bundle write verification failed')
             print('Reuse without collection: ' + shlex.join([
                 'shoten', 'scan', '--bundle', str(out), '--mode',
-                ('free' if quota and type(quota.get('free_scans_remaining')) is int
-                 and quota['free_scans_remaining'] > 0 else
-                 'full' if quota and quota.get('plan') == 'full'
-                 and type(quota.get('credits')) is int and quota['credits'] > 0
-                 else '<check-live-quota>'), '--confirm-upload']),
+                '<free|full>', '--confirm-upload']) +
+                '   (check live quota first: shoten status)',
                 file=sys.stderr)
         return 0
     except BundleLimitError as e:

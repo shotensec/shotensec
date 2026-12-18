@@ -3,6 +3,8 @@ import re
 import base64
 import json
 import hashlib
+import secrets
+import hmac
 import math
 from collections import Counter
 
@@ -478,6 +480,12 @@ class _LiteralMatcher:
 
 class Redactor:
     def __init__(self):
+        # 2026-12-18 (defect D): credential grouping tags are HMACs under a random key
+        # that lives only in this object (one collection). It is never written,
+        # printed or uploaded, so a bundle holder cannot confirm a guessed weak
+        # secret offline; equal secrets still group within this one bundle. A
+        # fixed-prefix or public-salt hash would not have that property.
+        self._group_key = secrets.token_bytes(32)
         self.values = set()
         self.keyed = set()   # keyed secrets with credential structure (F02); scrubbed bundle-wide
         # 0.2.5: low-entropy keyed values (plain words, host:port) are masked in the
@@ -485,6 +493,11 @@ class Redactor:
         # lets the preview report how many values were kept file-scoped.
         self._local = set()
         self.file_scoped = 0
+
+    def group_tag(self, value):
+        """Within-bundle grouping tag (32 hex). Not comparable across collections."""
+        return hmac.new(self._group_key, b'shoten-cred-group-v2:' + value.encode('utf-8'),
+                        hashlib.sha256).hexdigest()[:32]
 
     def learn(self, value):
         v = value.strip()
@@ -523,8 +536,7 @@ class Redactor:
                 if line is None:
                     offset = original.find(value)
                     line = original.count('\n', 0, max(0, offset)) + 1
-                observations.append(dict(line=line, label=label, fingerprint=hashlib.sha256(
-                    b'shoten-cred-v1:' + value.encode('utf-8')).hexdigest()))
+                observations.append(dict(line=line, label=label, fingerprint=self.group_tag(value)))
             return self.replacement(value)
         for label, rx in PATTERNS:
             if not any(hint in text for hint in PATTERN_HINTS[label]):
@@ -539,7 +551,7 @@ class Redactor:
                     return raw
                 observation = {
                     'line': line, 'label': label,
-                    'fingerprint': hashlib.sha256(b'shoten-cred-v1:' + raw.encode('utf-8')).hexdigest(),
+                    'fingerprint': self.group_tag(raw),
                 }
                 # Unverified payload metadata only; never export other claims.
                 if label == 'jwt':
@@ -676,7 +688,7 @@ class Redactor:
             # Distinct secrets must not collapse distinct evidence paths. Digest
             # labels also preserve parent/child and cross-record references.
             def marker(m):
-                return '[MASKED:path-' + hashlib.sha256(m.group().encode()).hexdigest() + ']'
+                return '[MASKED:path-' + self.group_tag(m.group()) + ']'
             if rx:
                 text = rx.sub(marker, text)
             for _, pattern in PATTERNS:

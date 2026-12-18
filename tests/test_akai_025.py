@@ -429,7 +429,7 @@ def test_bundle_contract_unchanged_for_hosted_compatibility(monorepo):
     bundle = collect([monorepo], progress=False, scope_mode='ai-layer')
     assert set(bundle) <= {'schema_version', 'collector', 'scope', 'files', 'system', 'inputs', 'collection', 'profile'}
     assert set(bundle['collector']) == {'version', 'catalog_version', 'catalog_sha256'}
-    assert bundle['collector']['version'] == '0.2.6'
+    assert bundle['collector']['version'] == '0.2.7'
     validate(loads(dumps(bundle)))
 
 

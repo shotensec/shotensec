@@ -64,7 +64,10 @@ class PrivacyRegression(unittest.TestCase):
             for rec in b['files'][1:]:
                 self.assertIn('[MASKED:path-', rec['path'])
                 self.assertNotIn('sk-ant-', rec['path'])
-            self.assertEqual(dumps(b), dumps(collect([root])))
+            other = collect([root])
+            self.assertEqual(len(b['files']), len(other['files']))
+            self.assertNotEqual([r['path'] for r in b['files']], [r['path'] for r in other['files']])
+            self.assertNotEqual(dumps(b), dumps(other))  # per-collection private grouping key
 
     def test_tools_path_and_root_references_survive_redaction(self):
         with tempfile.TemporaryDirectory() as d:

@@ -33,7 +33,8 @@ def test_secret_fingerprint_is_stable_across_files_without_leakage(tmp_path):
     credentials = [c for f in out['files'] for c in f['credentials']]
     expected = hashlib.sha256(b'shoten-cred-v1:' + secret.encode('utf-8')).hexdigest()
     assert len(credentials) == 2
-    assert all(c['fingerprint'] == expected and len(c['fingerprint']) == 64 for c in credentials)
+    assert len({c['fingerprint'] for c in credentials}) == 1
+    assert all(c['fingerprint'] != expected and len(c['fingerprint']) == 32 for c in credentials)
     serialized = dumps(out)
     assert secret not in serialized
     assert secret[7:] not in serialized
@@ -52,7 +53,9 @@ def test_jwt_exports_only_safe_role_and_fingerprint(tmp_path, role):
     credentials = [c for f in out['files'] for c in f['credentials']]
     assert len(credentials) == 1
     assert credentials[0] == dict(line=1, label='jwt', role=role,
-                                 fingerprint=hashlib.sha256(b'shoten-cred-v1:' + token.encode()).hexdigest())
+                                 fingerprint=credentials[0]['fingerprint'])
+    assert len(credentials[0]['fingerprint']) == 32
+    assert credentials[0]['fingerprint'] != hashlib.sha256(b'shoten-cred-v1:' + token.encode()).hexdigest()
     serialized = dumps(out)
     assert all(piece not in serialized for piece in token.split('.'))
     assert all(payload[k] not in serialized for k in ('email', 'sub'))
@@ -309,9 +312,8 @@ def test_dry_run_quota_is_short_best_effort_stderr_only(tmp_path, monkeypatch, c
         assert collect_main(['--scope', str(tmp_path), '--dry-run']) == 0
     stdout, stderr = capsys.readouterr()
     assert loads(stdout)['schema_version'] == 1
-    assert ('quota unavailable' if failure else 'Free scan already used') in stderr
-    assert len(seen) == 1
-    assert seen[0]['timeout'] == 2 and seen[0]['connect_timeout'] == 2
+    assert 'quota unavailable' not in stderr and 'Free scan already used' not in stderr
+    assert seen == []
 
 
 def test_offline_dry_run_never_calls_http_without_valid_token(tmp_path, monkeypatch):
@@ -390,8 +392,7 @@ def test_logged_in_dry_run_never_suggests_exhausted_free_mode(tmp_path, monkeypa
         assert collect_main(['--scope', str(repo), '--dry-run', '--out', str(tmp_path / 'saved.json')]) == 0
     stdout, stderr = capsys.readouterr()
     assert loads(stdout)['schema_version'] == 1
-    assert 'Free scan already used' in stderr
-    assert '--mode full' in stderr
+    assert 'Free scan already used' not in stderr
     assert '--mode free' not in stderr
 
 

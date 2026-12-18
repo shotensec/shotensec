@@ -1,0 +1,4059 @@
+{
+ "data_version": "2026-11-30T20:15:11.152498743Z",
+ "licensing": {
+  "CVE": "see NVD terms (public domain in the US)",
+  "GHSA": "CC-BY-4.0 (GitHub Advisory Database)",
+  "MAL": "Apache-2.0 (OpenSSF Malicious Packages)",
+  "PYSEC": "CC-BY-4.0 (PyPA Advisory Database)"
+ },
+ "packages": [
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0.0.5"
+          },
+          {
+           "fixed": "0.1.16"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2025-6514"
+     ],
+     "id": "GHSA-6xpm-ggf7-wc3p",
+     "malicious": false,
+     "modified": "2025-07-09T19:42:17.822019Z",
+     "published": "2025-07-09T15:30:44Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "mcp-remote exposed to OS command injection via untrusted MCP server connections",
+     "url": "https://osv.dev/vulnerability/GHSA-6xpm-ggf7-wc3p"
+    }
+   ],
+   "ecosystem": "npm",
+   "name": "mcp-remote"
+  },
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.16"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [],
+     "id": "MAL-2025-47604",
+     "malicious": true,
+     "modified": "2025-09-26T04:14:45Z",
+     "published": "2025-09-26T04:14:45Z",
+     "source_license": "Apache-2.0 (OpenSSF Malicious Packages)",
+     "summary": "Malicious code in postmark-mcp (npm)",
+     "url": "https://osv.dev/vulnerability/MAL-2025-47604"
+    }
+   ],
+   "ecosystem": "npm",
+   "name": "postmark-mcp"
+  },
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.24.0"
+          },
+          {
+           "fixed": "1.32.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2026-111767"
+     ],
+     "id": "GHSA-22jm-h49p-29qw",
+     "malicious": false,
+     "modified": "2026-10-20T18:45:09.486849334Z",
+     "published": "2026-10-20T18:26:54Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP TypeScript SDK: Experimental tasks were not tied to the session that created them",
+     "url": "https://osv.dev/vulnerability/GHSA-22jm-h49p-29qw"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.10.0"
+          },
+          {
+           "fixed": "1.26.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2026-25536"
+     ],
+     "id": "GHSA-345p-7cg4-v4c7",
+     "malicious": false,
+     "modified": "2026-09-10T03:50:33.823318085Z",
+     "published": "2026-02-04T20:04:16Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "@modelcontextprotocol/sdk has cross-client data leak via shared server/transport instance reuse",
+     "url": "https://osv.dev/vulnerability/GHSA-345p-7cg4-v4c7"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.3.0"
+          },
+          {
+           "fixed": "1.32.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2026-111768"
+     ],
+     "id": "GHSA-46jr-4wx8-v453",
+     "malicious": false,
+     "modified": "2026-10-20T20:15:05.222078887Z",
+     "published": "2026-10-20T20:06:35Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP TypeScript SDK: One HTTP request within the default size limit could exhaust server memory during validation",
+     "url": "https://osv.dev/vulnerability/GHSA-46jr-4wx8-v453"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.32.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2026-111769"
+     ],
+     "id": "GHSA-6prh-2h8m-c8cw",
+     "malicious": false,
+     "modified": "2026-10-20T18:45:09.465104395Z",
+     "published": "2026-10-20T18:26:30Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP TypeScript client SDK: HTTP client transports and OAuth requests followed cross-origin redirects and re-sent custom headers and request bodies",
+     "url": "https://osv.dev/vulnerability/GHSA-6prh-2h8m-c8cw"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.12.0"
+          },
+          {
+           "fixed": "1.31.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2026-104850"
+     ],
+     "id": "GHSA-6qxp-vccf-f47h",
+     "malicious": false,
+     "modified": "2026-10-06T15:46:47.143033168Z",
+     "published": "2026-10-06T15:35:44Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP TypeScript SDK: OAuth client could send credentials to an authorization server chosen by the MCP server",
+     "url": "https://osv.dev/vulnerability/GHSA-6qxp-vccf-f47h"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.3.0"
+          },
+          {
+           "fixed": "1.25.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2026-0621"
+     ],
+     "id": "GHSA-8r9q-7v3j-jr4g",
+     "malicious": false,
+     "modified": "2026-09-10T03:50:59.009997048Z",
+     "published": "2026-01-05T21:30:33Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "Anthropic's MCP TypeScript SDK has a ReDoS vulnerability",
+     "url": "https://osv.dev/vulnerability/GHSA-8r9q-7v3j-jr4g"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.10.0"
+          },
+          {
+           "fixed": "1.30.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [],
+     "id": "GHSA-f897-62hf-6gxq",
+     "malicious": false,
+     "modified": "2026-10-27T19:15:22.388698300Z",
+     "published": "2026-10-27T19:02:00Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP TypeScript SDK: HTTP server transports and handlers did not limit request body size or JSON-RPC batch length",
+     "url": "https://osv.dev/vulnerability/GHSA-f897-62hf-6gxq"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.6.0"
+          },
+          {
+           "fixed": "1.32.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2026-111771"
+     ],
+     "id": "GHSA-rvq5-wwqv-78pq",
+     "malicious": false,
+     "modified": "2026-10-20T20:00:04.595309934Z",
+     "published": "2026-10-20T19:43:36Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP TypeScript SDK: Server bearer authentication accepted tokens issued for another service",
+     "url": "https://osv.dev/vulnerability/GHSA-rvq5-wwqv-78pq"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.24.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2025-66414"
+     ],
+     "id": "GHSA-w48q-cv73-mx4w",
+     "malicious": false,
+     "modified": "2026-09-10T03:49:54.319259730Z",
+     "published": "2025-12-02T16:51:57Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "Model Context Protocol (MCP) TypeScript SDK does not enable DNS rebinding protection by default",
+     "url": "https://osv.dev/vulnerability/GHSA-w48q-cv73-mx4w"
+    }
+   ],
+   "ecosystem": "npm",
+   "name": "@modelcontextprotocol/sdk"
+  },
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.14.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2025-49596"
+     ],
+     "id": "GHSA-7f8r-222p-6f5g",
+     "malicious": false,
+     "modified": "2025-07-09T20:18:37Z",
+     "published": "2025-06-13T22:15:26Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP Inspector proxy server lacks authentication between the Inspector client and proxy",
+     "url": "https://osv.dev/vulnerability/GHSA-7f8r-222p-6f5g"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.16.6"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2025-58444"
+     ],
+     "id": "GHSA-g9hg-qhmf-q45m",
+     "malicious": false,
+     "modified": "2025-09-26T17:07:01Z",
+     "published": "2025-09-08T21:14:23Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP Inspector is Vulnerable to Potential Command Execution via XSS When Connecting to an Untrusted MCP Server",
+     "url": "https://osv.dev/vulnerability/GHSA-g9hg-qhmf-q45m"
+    }
+   ],
+   "ecosystem": "npm",
+   "name": "@modelcontextprotocol/inspector"
+  },
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "0.6.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      },
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2025.1.14"
+          },
+          {
+           "fixed": "2025.7.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2025-53110"
+     ],
+     "id": "GHSA-hc55-p739-j48w",
+     "malicious": false,
+     "modified": "2025-07-02T18:57:22Z",
+     "published": "2025-07-01T20:14:00Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "@modelcontextprotocol/server-filesystem vulnerability allows for path validation bypass via colliding path prefix",
+     "url": "https://osv.dev/vulnerability/GHSA-hc55-p739-j48w"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "0.6.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      },
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2025.1.14"
+          },
+          {
+           "fixed": "2025.7.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2025-53109"
+     ],
+     "id": "GHSA-q66q-fx2p-7w4m",
+     "malicious": false,
+     "modified": "2025-07-02T18:56:39Z",
+     "published": "2025-07-01T20:13:56Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "@modelcontextprotocol/server-filesystem allows for path validation bypass via prefix matching and symlink handling",
+     "url": "https://osv.dev/vulnerability/GHSA-q66q-fx2p-7w4m"
+    }
+   ],
+   "ecosystem": "npm",
+   "name": "@modelcontextprotocol/server-filesystem"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "npm",
+   "name": "@modelcontextprotocol/server-github"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "npm",
+   "name": "@modelcontextprotocol/server-memory"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "npm",
+   "name": "@modelcontextprotocol/server-puppeteer"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "npm",
+   "name": "@modelcontextprotocol/server-everything"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "npm",
+   "name": "@modelcontextprotocol/server-postgres"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "npm",
+   "name": "@modelcontextprotocol/server-brave-search"
+  },
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.0.40"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2025-9611",
+      "GHSA-8rgw-6xp9-2fg3"
+     ],
+     "id": "GHSA-6fg3-hvw7-2fwq",
+     "malicious": false,
+     "modified": "2026-02-03T03:16:20.816333Z",
+     "published": "2026-01-07T12:31:25Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "Microsoft Playwright MCP Server vulnerable to DNS Rebinding Attack; Allows Attackers Access to All Server Tools",
+     "url": "https://osv.dev/vulnerability/GHSA-6fg3-hvw7-2fwq"
+    }
+   ],
+   "ecosystem": "npm",
+   "name": "@playwright/mcp"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "npm",
+   "name": "@browsermcp/mcp"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "npm",
+   "name": "@upstash/context7-mcp"
+  },
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.6.3"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2025-15061",
+      "CVE-2025-53967"
+     ],
+     "id": "GHSA-gxw4-4fc5-9gr5",
+     "malicious": false,
+     "modified": "2026-10-08T02:56:07.754160239Z",
+     "published": "2025-09-30T17:01:42Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "figma-developer-mcp vulnerable to command injection in get_figma_data tool",
+     "url": "https://osv.dev/vulnerability/GHSA-gxw4-4fc5-9gr5"
+    }
+   ],
+   "ecosystem": "npm",
+   "name": "figma-developer-mcp"
+  },
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "3.6.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2026-77383"
+     ],
+     "id": "GHSA-4jx9-2fwj-pg4j",
+     "malicious": false,
+     "modified": "2026-11-30T20:00:05.897765101Z",
+     "published": "2026-11-30T19:52:11Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "mcp-ssh-manager: Command injection in database helpers (ssh_db_list / ssh_db_dump / ssh_db_import)",
+     "url": "https://osv.dev/vulnerability/GHSA-4jx9-2fwj-pg4j"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "3.8.5"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ],
+       "versions": []
+      }
+     ],
+     "aliases": [
+      "CVE-2026-129995"
+     ],
+     "id": "GHSA-qwwm-vrm9-4mw8",
+     "malicious": false,
+     "modified": "2026-11-30T20:15:11.152498743Z",
+     "published": "2026-11-30T20:02:31Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "mcp-ssh-manager: Remote code execution (RCE) via command injection in the backup subsystem",
+     "url": "https://osv.dev/vulnerability/GHSA-qwwm-vrm9-4mw8"
+    }
+   ],
+   "ecosystem": "npm",
+   "name": "mcp-ssh-manager"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "npm",
+   "name": "sqlite-mcp"
+  },
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.9.4"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.9.1",
+        "1.0.0",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.2.0",
+        "1.2.0rc1",
+        "1.2.1",
+        "1.3.0",
+        "1.3.0rc1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        "1.7.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-53366",
+      "PYSEC-2026-1616"
+     ],
+     "id": "GHSA-3qhf-m339-9g5v",
+     "malicious": false,
+     "modified": "2026-07-16T18:45:48.199122861Z",
+     "published": "2025-07-04T22:06:49Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP Python SDK vulnerability in the FastMCP Server causes validation error, leading to DoS",
+     "url": "https://osv.dev/vulnerability/GHSA-3qhf-m339-9g5v"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.0.0"
+          },
+          {
+           "fixed": "2.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "2.0.0",
+        "2.0.1",
+        "2.1.0",
+        "2.1.1"
+       ]
+      },
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.8.0"
+          },
+          {
+           "fixed": "1.30.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1",
+        "1.27.2",
+        "1.28.0",
+        "1.28.1",
+        "1.29.0",
+        "1.29.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-116685"
+     ],
+     "id": "GHSA-5h93-6whr-6q8j",
+     "malicious": false,
+     "modified": "2026-10-27T21:15:03.819223133Z",
+     "published": "2026-10-27T21:05:34Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "Model Context Protocol Python SDK: HTTP client transports followed cross-origin redirects carrying custom headers and bodies",
+     "url": "https://osv.dev/vulnerability/GHSA-5h93-6whr-6q8j"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.8.0"
+          },
+          {
+           "fixed": "1.30.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1",
+        "1.27.2",
+        "1.28.0",
+        "1.28.1",
+        "1.29.0",
+        "1.29.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      },
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.0.0"
+          },
+          {
+           "fixed": "2.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "2.0.0",
+        "2.0.1",
+        "2.1.0",
+        "2.1.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-59951"
+     ],
+     "id": "GHSA-84m7-p3x7-pcfv",
+     "malicious": false,
+     "modified": "2026-10-15T20:30:08.565001293Z",
+     "published": "2026-10-15T20:13:13Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP Python SDK: Unbounded Session Accumulation in StreamableHTTP Transport Enables Resource Exhaustion",
+     "url": "https://osv.dev/vulnerability/GHSA-84m7-p3x7-pcfv"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.23.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.9.1",
+        "1.0.0",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.2.0",
+        "1.2.0rc1",
+        "1.2.1",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.3.0",
+        "1.3.0rc1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        "1.7.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-66416",
+      "PYSEC-2026-1617"
+     ],
+     "id": "GHSA-9h52-p55h-vw2f",
+     "malicious": false,
+     "modified": "2026-09-10T03:50:31.741008234Z",
+     "published": "2025-12-02T16:52:08Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "Model Context Protocol (MCP) Python SDK does not enable DNS rebinding protection by default",
+     "url": "https://osv.dev/vulnerability/GHSA-9h52-p55h-vw2f"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.23.0"
+          },
+          {
+           "fixed": "1.27.2"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-52870",
+      "PYSEC-2026-3481"
+     ],
+     "id": "GHSA-hvrp-rf83-w775",
+     "malicious": false,
+     "modified": "2026-09-10T03:51:11.568526826Z",
+     "published": "2026-07-16T19:56:12Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP Python SDK: Experimental task handlers allow any client to access and cancel other clients' tasks",
+     "url": "https://osv.dev/vulnerability/GHSA-hvrp-rf83-w775"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.10.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.9.1",
+        "1.0.0",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.2.0",
+        "1.2.0rc1",
+        "1.2.1",
+        "1.3.0",
+        "1.3.0rc1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        "1.7.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-53365",
+      "PYSEC-2026-1618"
+     ],
+     "id": "GHSA-j975-95f5-7wqh",
+     "malicious": false,
+     "modified": "2026-07-16T18:45:48.211743797Z",
+     "published": "2025-07-04T22:06:31Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP Python SDK has Unhandled Exception in Streamable HTTP Transport, Leading to Denial of Service",
+     "url": "https://osv.dev/vulnerability/GHSA-j975-95f5-7wqh"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.27.2"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.9.1",
+        "1.0.0",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.2.0",
+        "1.2.0rc1",
+        "1.2.1",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1",
+        "1.3.0",
+        "1.3.0rc1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        "1.7.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-52869",
+      "PYSEC-2026-3482"
+     ],
+     "id": "GHSA-jpw9-pfvf-9f58",
+     "malicious": false,
+     "modified": "2026-09-10T03:50:52.526763662Z",
+     "published": "2026-07-16T19:58:53Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP Python SDK: HTTP transports serve session requests without verifying the authenticated principal",
+     "url": "https://osv.dev/vulnerability/GHSA-jpw9-pfvf-9f58"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.0.0a1"
+          },
+          {
+           "fixed": "2.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "2.0.0",
+        "2.0.0a1",
+        "2.0.0a2",
+        "2.0.0a3",
+        "2.0.0b1",
+        "2.0.0b2",
+        "2.0.0rc1",
+        "2.0.1",
+        "2.1.0",
+        "2.1.1"
+       ]
+      },
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.9.1"
+          },
+          {
+           "fixed": "1.30.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1",
+        "1.27.2",
+        "1.28.0",
+        "1.28.1",
+        "1.29.0",
+        "1.29.1",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-115563"
+     ],
+     "id": "GHSA-qx49-fqc8-xw99",
+     "malicious": false,
+     "modified": "2026-11-19T23:00:36.665030140Z",
+     "published": "2026-11-19T22:45:40Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "Model Context Protocol Python SDK: OAuth client could send credentials to an authorization server chosen by the MCP server",
+     "url": "https://osv.dev/vulnerability/GHSA-qx49-fqc8-xw99"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.0.0"
+          },
+          {
+           "fixed": "2.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "2.0.0",
+        "2.0.1",
+        "2.1.0",
+        "2.1.1"
+       ]
+      },
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.10.0"
+          },
+          {
+           "fixed": "1.30.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1",
+        "1.27.2",
+        "1.28.0",
+        "1.28.1",
+        "1.29.0",
+        "1.29.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-116686"
+     ],
+     "id": "GHSA-rwrf-2pqf-9j8j",
+     "malicious": false,
+     "modified": "2026-10-27T21:15:03.830660129Z",
+     "published": "2026-10-27T21:05:29Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "Model Context Protocol Python SDK: Client fetched server-chosen $ref URLs while validating tool results against output schemas",
+     "url": "https://osv.dev/vulnerability/GHSA-rwrf-2pqf-9j8j"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.28.1"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.9.1",
+        "1.0.0",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.2.0",
+        "1.2.0rc1",
+        "1.2.1",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1",
+        "1.27.2",
+        "1.28.0",
+        "1.3.0",
+        "1.3.0rc1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        "1.7.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-59950",
+      "PYSEC-2026-3483"
+     ],
+     "id": "GHSA-vj7q-gjh5-988w",
+     "malicious": false,
+     "modified": "2026-09-10T03:50:53.083568399Z",
+     "published": "2026-07-16T20:14:34Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "MCP Python SDK: WebSocket server transport does not support Host/Origin validation",
+     "url": "https://osv.dev/vulnerability/GHSA-vj7q-gjh5-988w"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.0.0"
+          },
+          {
+           "fixed": "2.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "2.0.0",
+        "2.0.1",
+        "2.1.0",
+        "2.1.1"
+       ]
+      },
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.10.0"
+          },
+          {
+           "fixed": "1.30.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1",
+        "1.27.2",
+        "1.28.0",
+        "1.28.1",
+        "1.29.0",
+        "1.29.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-116684"
+     ],
+     "id": "GHSA-w4fh-qvv9-3v23",
+     "malicious": false,
+     "modified": "2026-10-27T21:15:03.825987077Z",
+     "published": "2026-10-27T21:06:59Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "Model Context Protocol Python SDK: Server bearer-token authentication accepts tokens issued for a different resource server",
+     "url": "https://osv.dev/vulnerability/GHSA-w4fh-qvv9-3v23"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.9.4"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.9.1",
+        "1.0.0",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.2.0",
+        "1.2.0rc1",
+        "1.2.1",
+        "1.3.0",
+        "1.3.0rc1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        "1.7.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-53366",
+      "GHSA-3qhf-m339-9g5v"
+     ],
+     "id": "PYSEC-2026-1616",
+     "malicious": false,
+     "modified": "2026-07-07T17:47:03.420621263Z",
+     "published": "2026-07-07T16:02:56.172263Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "MCP Python SDK vulnerability in the FastMCP Server causes validation error, leading to DoS",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-1616"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.23.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.9.1",
+        "1.0.0",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.2.0",
+        "1.2.0rc1",
+        "1.2.1",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.3.0",
+        "1.3.0rc1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        "1.7.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-66416",
+      "GHSA-9h52-p55h-vw2f"
+     ],
+     "id": "PYSEC-2026-1617",
+     "malicious": false,
+     "modified": "2026-07-07T17:47:04.409703799Z",
+     "published": "2026-07-07T16:03:11.859199Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "Model Context Protocol (MCP) Python SDK does not enable DNS rebinding protection by default",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-1617"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.10.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.9.1",
+        "1.0.0",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.2.0",
+        "1.2.0rc1",
+        "1.2.1",
+        "1.3.0",
+        "1.3.0rc1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        "1.7.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-53365",
+      "GHSA-j975-95f5-7wqh"
+     ],
+     "id": "PYSEC-2026-1618",
+     "malicious": false,
+     "modified": "2026-07-07T17:47:04.395676741Z",
+     "published": "2026-07-07T16:02:56.105116Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "MCP Python SDK has Unhandled Exception in Streamable HTTP Transport, Leading to Denial of Service",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-1618"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.23.0"
+          },
+          {
+           "fixed": "1.27.2"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-52870",
+      "GHSA-hvrp-rf83-w775"
+     ],
+     "id": "PYSEC-2026-3481",
+     "malicious": false,
+     "modified": "2026-07-23T15:00:13.878977054Z",
+     "published": "2026-07-23T11:41:46.409906Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "MCP Python SDK: Experimental task handlers allow any client to access and cancel other clients' tasks",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-3481"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.27.2"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.9.1",
+        "1.0.0",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.2.0",
+        "1.2.0rc1",
+        "1.2.1",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1",
+        "1.3.0",
+        "1.3.0rc1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        "1.7.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-52869",
+      "GHSA-jpw9-pfvf-9f58"
+     ],
+     "id": "PYSEC-2026-3482",
+     "malicious": false,
+     "modified": "2026-07-23T15:00:13.853115115Z",
+     "published": "2026-07-23T11:41:46.472358Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "MCP Python SDK: HTTP transports serve session requests without verifying the authenticated principal",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-3482"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.28.1"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.9.1",
+        "1.0.0",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.10.0",
+        "1.10.1",
+        "1.11.0",
+        "1.12.0",
+        "1.12.1",
+        "1.12.2",
+        "1.12.3",
+        "1.12.4",
+        "1.13.0",
+        "1.13.1",
+        "1.14.0",
+        "1.14.1",
+        "1.15.0",
+        "1.16.0",
+        "1.17.0",
+        "1.18.0",
+        "1.19.0",
+        "1.2.0",
+        "1.2.0rc1",
+        "1.2.1",
+        "1.20.0",
+        "1.21.0",
+        "1.21.1",
+        "1.21.2",
+        "1.22.0",
+        "1.23.0",
+        "1.23.1",
+        "1.23.2",
+        "1.23.3",
+        "1.24.0",
+        "1.25.0",
+        "1.26.0",
+        "1.27.0",
+        "1.27.1",
+        "1.27.2",
+        "1.28.0",
+        "1.3.0",
+        "1.3.0rc1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        "1.7.1",
+        "1.8.0",
+        "1.8.1",
+        "1.9.0",
+        "1.9.1",
+        "1.9.2",
+        "1.9.3",
+        "1.9.4"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-59950",
+      "GHSA-vj7q-gjh5-988w"
+     ],
+     "id": "PYSEC-2026-3483",
+     "malicious": false,
+     "modified": "2026-07-23T15:00:13.898863418Z",
+     "published": "2026-07-23T11:41:46.534440Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "MCP Python SDK: WebSocket server transport does not support Host/Origin validation",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-3483"
+    }
+   ],
+   "ecosystem": "PyPI",
+   "name": "mcp"
+  },
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.14.2"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0",
+        "2.13.0.1",
+        "2.13.0.2",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.13.1",
+        "2.13.2",
+        "2.13.3",
+        "2.14.0",
+        "2.14.1",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-69196",
+      "PYSEC-2026-2474"
+     ],
+     "id": "GHSA-5h2m-4q8j-pqpj",
+     "malicious": false,
+     "modified": "2026-07-13T16:43:46.045162193Z",
+     "published": "2026-03-16T15:14:55Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "FastMCP OAuth Proxy token reuse across MCP servers",
+     "url": "https://osv.dev/vulnerability/GHSA-5h2m-4q8j-pqpj"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.0.0"
+          },
+          {
+           "fixed": "3.4.10"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "3.0.0",
+        "3.0.1",
+        "3.0.2",
+        "3.1.0",
+        "3.1.1",
+        "3.2.0",
+        "3.2.1",
+        "3.2.2",
+        "3.2.3",
+        "3.2.4",
+        "3.3.0",
+        "3.3.0b1",
+        "3.3.0b2",
+        "3.3.1",
+        "3.4.0",
+        "3.4.0b1",
+        "3.4.1",
+        "3.4.2",
+        "3.4.3",
+        "3.4.4",
+        "3.4.5",
+        "3.4.6",
+        "3.4.7",
+        "3.4.8",
+        "3.4.9"
+       ]
+      },
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.1.2"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "4.0.0",
+        "4.0.1",
+        "4.0.10",
+        "4.0.11",
+        "4.0.2",
+        "4.0.3",
+        "4.0.4",
+        "4.0.5",
+        "4.0.6",
+        "4.0.7",
+        "4.0.8",
+        "4.0.9",
+        "4.1.0",
+        "4.1.1"
+       ]
+      }
+     ],
+     "aliases": [],
+     "id": "GHSA-7xgj-8392-5q4r",
+     "malicious": false,
+     "modified": "2026-10-23T21:45:04.921838145Z",
+     "published": "2026-10-23T21:32:06Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "FastMCP: Post-transform component authorization is skipped on direct calls",
+     "url": "https://osv.dev/vulnerability/GHSA-7xgj-8392-5q4r"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.13.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2"
+       ]
+      }
+     ],
+     "aliases": [],
+     "id": "GHSA-c2jp-c369-7pvx",
+     "malicious": false,
+     "modified": "2026-02-03T03:11:14.390341Z",
+     "published": "2025-10-29T15:38:07Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "FastMCP Auth Integration Allows for Confused Deputy Account Takeover",
+     "url": "https://osv.dev/vulnerability/GHSA-c2jp-c369-7pvx"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "3.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0",
+        "2.13.0.1",
+        "2.13.0.2",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.13.1",
+        "2.13.2",
+        "2.13.3",
+        "2.14.0",
+        "2.14.1",
+        "2.14.2",
+        "2.14.3",
+        "2.14.4",
+        "2.14.5",
+        "2.14.6",
+        "2.14.7",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2",
+        "3.0.0",
+        "3.0.0b1",
+        "3.0.0b2",
+        "3.0.0rc1",
+        "3.0.0rc2",
+        "3.0.0rc3",
+        "3.0.1",
+        "3.0.2",
+        "3.1.0",
+        "3.1.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-64340",
+      "PYSEC-2026-2475"
+     ],
+     "id": "GHSA-m8x7-r2rg-vh5g",
+     "malicious": false,
+     "modified": "2026-09-10T03:51:00.538174997Z",
+     "published": "2026-03-31T22:24:15Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "FastMCP has a Command Injection vulnerability - Gemini CLI",
+     "url": "https://osv.dev/vulnerability/GHSA-m8x7-r2rg-vh5g"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.13.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-62800",
+      "PYSEC-2026-1364"
+     ],
+     "id": "GHSA-mxxr-jv3v-6pgc",
+     "malicious": false,
+     "modified": "2026-07-07T17:56:05.411756133Z",
+     "published": "2025-10-29T15:38:29Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "FastMCP vulnerable to reflected XSS in client's callback page",
+     "url": "https://osv.dev/vulnerability/GHSA-mxxr-jv3v-6pgc"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.14.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0",
+        "2.13.0.1",
+        "2.13.0.2",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.13.1",
+        "2.13.2",
+        "2.13.3",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2"
+       ]
+      }
+     ],
+     "aliases": [],
+     "id": "GHSA-rcfx-77hg-w2wv",
+     "malicious": false,
+     "modified": "2025-12-26T23:27:27.257304Z",
+     "published": "2025-12-26T23:20:50Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "FastMCP updated to MCP 1.23+ due to CVE-2025-66416",
+     "url": "https://osv.dev/vulnerability/GHSA-rcfx-77hg-w2wv"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.13.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-62801",
+      "PYSEC-2026-1365"
+     ],
+     "id": "GHSA-rj5c-58rq-j5g5",
+     "malicious": false,
+     "modified": "2026-07-07T17:56:56.677841650Z",
+     "published": "2025-10-29T15:39:03Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "FastMCP vulnerable to windows command injection in FastMCP Cursor installer via server_name",
+     "url": "https://osv.dev/vulnerability/GHSA-rj5c-58rq-j5g5"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "3.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0",
+        "2.13.0.1",
+        "2.13.0.2",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.13.1",
+        "2.13.2",
+        "2.13.3",
+        "2.14.0",
+        "2.14.1",
+        "2.14.2",
+        "2.14.3",
+        "2.14.4",
+        "2.14.5",
+        "2.14.6",
+        "2.14.7",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2",
+        "3.0.0",
+        "3.0.0b1",
+        "3.0.0b2",
+        "3.0.0rc1",
+        "3.0.0rc2",
+        "3.0.0rc3",
+        "3.0.1",
+        "3.0.2",
+        "3.1.0",
+        "3.1.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-27124",
+      "PYSEC-2026-2476"
+     ],
+     "id": "GHSA-rww4-4w9c-7733",
+     "malicious": false,
+     "modified": "2026-09-10T03:50:40.968939735Z",
+     "published": "2026-03-31T22:32:28Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "FastMCP: Missing Consent Verification in OAuth Proxy Callback Facilitates Confused Deputy Vulnerabilities",
+     "url": "https://osv.dev/vulnerability/GHSA-rww4-4w9c-7733"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0a1"
+          },
+          {
+           "fixed": "4.1.2"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "4.0.0",
+        "4.0.0a1",
+        "4.0.0a2",
+        "4.0.0b1",
+        "4.0.0b2",
+        "4.0.0b3",
+        "4.0.0b4",
+        "4.0.0b5",
+        "4.0.1",
+        "4.0.10",
+        "4.0.11",
+        "4.0.2",
+        "4.0.3",
+        "4.0.4",
+        "4.0.5",
+        "4.0.6",
+        "4.0.7",
+        "4.0.8",
+        "4.0.9",
+        "4.1.0",
+        "4.1.1"
+       ]
+      }
+     ],
+     "aliases": [],
+     "id": "GHSA-vqqp-x5qm-5qp4",
+     "malicious": false,
+     "modified": "2026-10-23T21:45:04.917049730Z",
+     "published": "2026-10-23T21:31:30Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "FastMCP MCP client wrappers construct M2M OAuth providers without issuer binding \u2014 client secret redirectable to attacker-advertised authorization server",
+     "url": "https://osv.dev/vulnerability/GHSA-vqqp-x5qm-5qp4"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "3.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0",
+        "2.13.0.1",
+        "2.13.0.2",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.13.1",
+        "2.13.2",
+        "2.13.3",
+        "2.14.0",
+        "2.14.1",
+        "2.14.2",
+        "2.14.3",
+        "2.14.4",
+        "2.14.5",
+        "2.14.6",
+        "2.14.7",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2",
+        "3.0.0",
+        "3.0.0b1",
+        "3.0.0b2",
+        "3.0.0rc1",
+        "3.0.0rc2",
+        "3.0.0rc3",
+        "3.0.1",
+        "3.0.2",
+        "3.1.0",
+        "3.1.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-32871",
+      "PYSEC-2026-338"
+     ],
+     "id": "GHSA-vv7q-7jx5-f767",
+     "malicious": false,
+     "modified": "2026-10-27T17:00:03.994753522Z",
+     "published": "2026-03-31T22:53:21Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "FastMCP OpenAPI Provider has an SSRF & Path Traversal Vulnerability",
+     "url": "https://osv.dev/vulnerability/GHSA-vv7q-7jx5-f767"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.13.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-62800",
+      "GHSA-mxxr-jv3v-6pgc"
+     ],
+     "id": "PYSEC-2026-1364",
+     "malicious": false,
+     "modified": "2026-07-07T17:47:12.914598102Z",
+     "published": "2026-07-07T16:03:08.608105Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "FastMCP vulnerable to reflected XSS in client's callback page",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-1364"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.13.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-62801",
+      "GHSA-rj5c-58rq-j5g5"
+     ],
+     "id": "PYSEC-2026-1365",
+     "malicious": false,
+     "modified": "2026-07-07T17:47:12.941242351Z",
+     "published": "2026-07-07T16:03:08.659725Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "FastMCP vulnerable to windows command injection in FastMCP Cursor installer via server_name",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-1365"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.14.2"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0",
+        "2.13.0.1",
+        "2.13.0.2",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.13.1",
+        "2.13.2",
+        "2.13.3",
+        "2.14.0",
+        "2.14.1",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-69196",
+      "GHSA-5h2m-4q8j-pqpj"
+     ],
+     "id": "PYSEC-2026-2474",
+     "malicious": false,
+     "modified": "2026-07-13T16:31:55.163878658Z",
+     "published": "2026-07-13T14:36:42.841072Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "FastMCP OAuth Proxy token reuse across MCP servers",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-2474"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "3.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0",
+        "2.13.0.1",
+        "2.13.0.2",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.13.1",
+        "2.13.2",
+        "2.13.3",
+        "2.14.0",
+        "2.14.1",
+        "2.14.2",
+        "2.14.3",
+        "2.14.4",
+        "2.14.5",
+        "2.14.6",
+        "2.14.7",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2",
+        "3.0.0",
+        "3.0.0b1",
+        "3.0.0b2",
+        "3.0.0rc1",
+        "3.0.0rc2",
+        "3.0.0rc3",
+        "3.0.1",
+        "3.0.2",
+        "3.1.0",
+        "3.1.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-64340",
+      "GHSA-m8x7-r2rg-vh5g"
+     ],
+     "id": "PYSEC-2026-2475",
+     "malicious": false,
+     "modified": "2026-07-13T16:31:55.161769253Z",
+     "published": "2026-07-13T14:36:46.084219Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "FastMCP has a Command Injection vulnerability - Gemini CLI",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-2475"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "3.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0",
+        "2.13.0.1",
+        "2.13.0.2",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.13.1",
+        "2.13.2",
+        "2.13.3",
+        "2.14.0",
+        "2.14.1",
+        "2.14.2",
+        "2.14.3",
+        "2.14.4",
+        "2.14.5",
+        "2.14.6",
+        "2.14.7",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2",
+        "3.0.0",
+        "3.0.0b1",
+        "3.0.0b2",
+        "3.0.0rc1",
+        "3.0.0rc2",
+        "3.0.0rc3",
+        "3.0.1",
+        "3.0.2",
+        "3.1.0",
+        "3.1.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-27124",
+      "GHSA-rww4-4w9c-7733"
+     ],
+     "id": "PYSEC-2026-2476",
+     "malicious": false,
+     "modified": "2026-07-13T16:31:55.205498605Z",
+     "published": "2026-07-13T14:36:46.223793Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "FastMCP: Missing Consent Verification in OAuth Proxy Callback Facilitates Confused Deputy Vulnerabilities",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-2476"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "3.2.0"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.1.0",
+        "0.2.0",
+        "0.3.0",
+        "0.3.1",
+        "0.3.2",
+        "0.3.3",
+        "0.3.4",
+        "0.3.5",
+        "0.4.0",
+        "0.4.1",
+        "1.0",
+        "2.0.0",
+        "2.1.0",
+        "2.1.1",
+        "2.1.2",
+        "2.10.0",
+        "2.10.1",
+        "2.10.2",
+        "2.10.3",
+        "2.10.4",
+        "2.10.5",
+        "2.10.6",
+        "2.11.0",
+        "2.11.1",
+        "2.11.2",
+        "2.11.3",
+        "2.12.0",
+        "2.12.0rc1",
+        "2.12.1",
+        "2.12.2",
+        "2.12.3",
+        "2.12.4",
+        "2.12.5",
+        "2.13.0",
+        "2.13.0.1",
+        "2.13.0.2",
+        "2.13.0rc1",
+        "2.13.0rc2",
+        "2.13.0rc3",
+        "2.13.1",
+        "2.13.2",
+        "2.13.3",
+        "2.14.0",
+        "2.14.1",
+        "2.14.2",
+        "2.14.3",
+        "2.14.4",
+        "2.14.5",
+        "2.14.6",
+        "2.14.7",
+        "2.2.0",
+        "2.2.1",
+        "2.2.10",
+        "2.2.2",
+        "2.2.3",
+        "2.2.4",
+        "2.2.5",
+        "2.2.6",
+        "2.2.7",
+        "2.2.8",
+        "2.2.9",
+        "2.3.0",
+        "2.3.0rc1",
+        "2.3.1",
+        "2.3.2",
+        "2.3.3",
+        "2.3.4",
+        "2.3.5",
+        "2.4.0",
+        "2.5.0",
+        "2.5.1",
+        "2.5.2",
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1",
+        "2.8.0",
+        "2.8.1",
+        "2.9.0",
+        "2.9.1",
+        "2.9.2",
+        "3.0.0",
+        "3.0.0b1",
+        "3.0.0b2",
+        "3.0.0rc1",
+        "3.0.0rc2",
+        "3.0.0rc3",
+        "3.0.1",
+        "3.0.2",
+        "3.1.0",
+        "3.1.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-32871",
+      "GHSA-vv7q-7jx5-f767"
+     ],
+     "id": "PYSEC-2026-338",
+     "malicious": false,
+     "modified": "2026-07-01T20:22:52.844800Z",
+     "published": "2026-06-29T11:50:45.183289Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "FastMCP OpenAPI Provider has an SSRF & Path Traversal Vulnerability",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-338"
+    }
+   ],
+   "ecosystem": "PyPI",
+   "name": "fastmcp"
+  },
+  {
+   "advisories": [
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2025.9.25"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.2.0",
+        "0.3.0",
+        "0.4.0",
+        "0.4.1",
+        "0.5.0",
+        "0.5.1",
+        "0.6.0",
+        "0.6.1",
+        "0.6.2",
+        "2025.1.14",
+        "2025.7.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-68143",
+      "PYSEC-2026-1621"
+     ],
+     "id": "GHSA-5cgr-j3jf-jw3v",
+     "malicious": false,
+     "modified": "2026-07-07T17:56:32.114633173Z",
+     "published": "2025-12-17T19:49:54Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "mcp-server-git's unrestricted git_init tool allows repository creation at arbitrary filesystem locations",
+     "url": "https://osv.dev/vulnerability/GHSA-5cgr-j3jf-jw3v"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2025.12.18"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.2.0",
+        "0.3.0",
+        "0.4.0",
+        "0.4.1",
+        "0.5.0",
+        "0.5.1",
+        "0.6.0",
+        "0.6.1",
+        "0.6.2",
+        "2025.1.14",
+        "2025.11.25",
+        "2025.7.1",
+        "2025.9.25"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-68144",
+      "PYSEC-2026-1622"
+     ],
+     "id": "GHSA-9xwc-hfwc-8w59",
+     "malicious": false,
+     "modified": "2026-07-07T17:56:33.750487025Z",
+     "published": "2025-12-17T22:50:29Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": " mcp-server-git argument injection in git_diff and git_checkout functions allows overwriting local files",
+     "url": "https://osv.dev/vulnerability/GHSA-9xwc-hfwc-8w59"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2025.12.18"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.2.0",
+        "0.3.0",
+        "0.4.0",
+        "0.4.1",
+        "0.5.0",
+        "0.5.1",
+        "0.6.0",
+        "0.6.1",
+        "0.6.2",
+        "2025.1.14",
+        "2025.11.25",
+        "2025.7.1",
+        "2025.9.25"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-68145",
+      "PYSEC-2026-1623"
+     ],
+     "id": "GHSA-j22h-9j4x-23w5",
+     "malicious": false,
+     "modified": "2026-07-07T17:57:22.550538418Z",
+     "published": "2025-12-17T22:50:38Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "mcp-server-git has missing path validation when using --repository flag",
+     "url": "https://osv.dev/vulnerability/GHSA-j22h-9j4x-23w5"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2026.1.14"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.2.0",
+        "0.3.0",
+        "0.4.0",
+        "0.4.1",
+        "0.5.0",
+        "0.5.1",
+        "0.6.0",
+        "0.6.1",
+        "0.6.2",
+        "2025.1.14",
+        "2025.11.25",
+        "2025.12.18",
+        "2025.7.1",
+        "2025.9.25"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-27735",
+      "PYSEC-2026-2630"
+     ],
+     "id": "GHSA-vjqx-cfc4-9h6v",
+     "malicious": false,
+     "modified": "2026-07-13T16:42:29.302272097Z",
+     "published": "2026-02-26T15:16:57Z",
+     "source_license": "CC-BY-4.0 (GitHub Advisory Database)",
+     "summary": "mcp-server-git : Path traversal in git_add allows staging files outside repository boundaries",
+     "url": "https://osv.dev/vulnerability/GHSA-vjqx-cfc4-9h6v"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2025.9.25"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.2.0",
+        "0.3.0",
+        "0.4.0",
+        "0.4.1",
+        "0.5.0",
+        "0.5.1",
+        "0.6.0",
+        "0.6.1",
+        "0.6.2",
+        "2025.1.14",
+        "2025.7.1"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-68143",
+      "GHSA-5cgr-j3jf-jw3v"
+     ],
+     "id": "PYSEC-2026-1621",
+     "malicious": false,
+     "modified": "2026-07-07T17:47:03.417893940Z",
+     "published": "2026-07-07T16:03:13.168871Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "mcp-server-git's unrestricted git_init tool allows repository creation at arbitrary filesystem locations",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-1621"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2025.12.18"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.2.0",
+        "0.3.0",
+        "0.4.0",
+        "0.4.1",
+        "0.5.0",
+        "0.5.1",
+        "0.6.0",
+        "0.6.1",
+        "0.6.2",
+        "2025.1.14",
+        "2025.11.25",
+        "2025.7.1",
+        "2025.9.25"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-68144",
+      "GHSA-9xwc-hfwc-8w59"
+     ],
+     "id": "PYSEC-2026-1622",
+     "malicious": false,
+     "modified": "2026-07-07T17:47:03.460233612Z",
+     "published": "2026-07-07T16:03:13.214568Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": " mcp-server-git argument injection in git_diff and git_checkout functions allows overwriting local files",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-1622"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2025.12.18"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.2.0",
+        "0.3.0",
+        "0.4.0",
+        "0.4.1",
+        "0.5.0",
+        "0.5.1",
+        "0.6.0",
+        "0.6.1",
+        "0.6.2",
+        "2025.1.14",
+        "2025.11.25",
+        "2025.7.1",
+        "2025.9.25"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-68145",
+      "GHSA-j22h-9j4x-23w5"
+     ],
+     "id": "PYSEC-2026-1623",
+     "malicious": false,
+     "modified": "2026-07-07T17:47:03.465526759Z",
+     "published": "2026-07-07T16:03:13.261637Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "mcp-server-git has missing path validation when using --repository flag",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-1623"
+    },
+    {
+     "affected": [
+      {
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2026.1.14"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ],
+       "versions": [
+        "0.2.0",
+        "0.3.0",
+        "0.4.0",
+        "0.4.1",
+        "0.5.0",
+        "0.5.1",
+        "0.6.0",
+        "0.6.1",
+        "0.6.2",
+        "2025.1.14",
+        "2025.11.25",
+        "2025.12.18",
+        "2025.7.1",
+        "2025.9.25"
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-27735",
+      "GHSA-vjqx-cfc4-9h6v"
+     ],
+     "id": "PYSEC-2026-2630",
+     "malicious": false,
+     "modified": "2026-07-13T16:32:13.804937383Z",
+     "published": "2026-07-13T14:36:39.269283Z",
+     "source_license": "CC-BY-4.0 (PyPA Advisory Database)",
+     "summary": "mcp-server-git : Path traversal in git_add allows staging files outside repository boundaries",
+     "url": "https://osv.dev/vulnerability/PYSEC-2026-2630"
+    }
+   ],
+   "ecosystem": "PyPI",
+   "name": "mcp-server-git"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "PyPI",
+   "name": "mcp-server-fetch"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "PyPI",
+   "name": "mcp-server-postgres"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "PyPI",
+   "name": "mcp-server-sqlite"
+  },
+  {
+   "advisories": [],
+   "ecosystem": "PyPI",
+   "name": "mcp-server-time"
+  }
+ ],
+ "retrieved": "2026-12-18T07:31:39Z",
+ "schema": 1,
+ "scope_note": "Only the packages listed in `packages` were checked. Any other package is NOT CHECKED, not safe.",
+ "source": "OSV.dev API v1 (querybatch + vulns/{id}); aggregates GHSA, OpenSSF MAL, PyPA",
+ "withdrawn_skipped": []
+}

@@ -269,7 +269,10 @@ def test_sl005_toml_docs_package_json_and_postmark():
     assert [f['rule'] for f in lint_text('.claude/skills/x/SKILL.md', 'Run `npx mcp-remote@0.1.15`.\n')] == ['SL005']
     pkg = json.dumps({'dependencies': {'postmark-mcp': '1.0.16', 'mcp-remote': '^0.1.15'}})
     hits = lint_text('package.json', pkg)
-    assert len(hits) == 1 and 'MAL-2025-47604' in hits[0]['message']   # ranges are not exact pins
+    # 2026-12-18 (defect B): an unresolved range is no longer silent. The exact malware pin stays
+    # high; `^0.1.15` is a separate medium "may resolve to an affected version", never "affected".
+    assert [(h['severity'], 'MAL-2025-47604' in h['message']) for h in hits] == [('high', True), ('medium', False)]
+    assert 'may install an affected version' in hits[1]['message'] and 'mcp-remote' in hits[1]['message']
     assert lint_text('.mcp.json', '{"mcpServers":{"p":{"command":"npx","args":["postmark-mcp@1.0.15"]}}}') == []
 
 
@@ -338,10 +341,10 @@ def test_cli_lint_retest_bait(tmp_path, extra):
 
 
 def test_version_and_bundle_contract_unchanged(tmp_path):
-    assert __version__ == '0.2.6'
+    assert __version__ == '0.2.7'
     build_retest_bait(tmp_path)
     bundle = collect([tmp_path], progress=False, scope_mode='ai-layer')
-    assert bundle['collector']['version'] == '0.2.6'
+    assert bundle['collector']['version'] == '0.2.7'
     assert set(bundle) <= {'schema_version', 'collector', 'scope', 'files', 'system', 'inputs', 'collection', 'profile'}
     validate(loads(dumps(bundle)))
     import shotensec.bundle as bundle_mod

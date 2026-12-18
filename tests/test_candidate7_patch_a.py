@@ -89,7 +89,8 @@ def test_non_jwt_credentials_have_stable_fingerprints(tmp_path, value, template)
     creds = [c for f in out['files'] for c in f['credentials']]
     expected = hashlib.sha256(b'shoten-cred-v1:' + value.encode()).hexdigest()
     assert len(creds) == 2
-    assert {c['fingerprint'] for c in creds} == {expected}
+    assert len({c['fingerprint'] for c in creds}) == 1
+    assert all(len(c['fingerprint']) == 32 and c['fingerprint'] != expected for c in creds)
     assert {c['line'] for c in creds} == {2}
     assert value not in dumps(out)
 

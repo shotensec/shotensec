@@ -293,9 +293,9 @@ def scan_idempotency_key(bundle, mode):
 
 
 def default_client_name():
-    host = os.uname().nodename if hasattr(os, 'uname') else 'host'
-    host = ''.join(c for c in host if c.isascii() and (c.isalnum() or c in '.-_'))[:40] or 'host'
-    return f'shotensec-cli@{host}'
+    # 0.2.7: generic label; the machine hostname is no longer sent. Use
+    # `shotensec login --client-name <label>` to name a device explicitly.
+    return 'shotensec-cli'
 
 
 class Client:
@@ -417,6 +417,7 @@ class Client:
             if status == 200:
                 creds = self._store(payload)
                 print(f"Logged in as {creds.get('email') or creds.get('account_id')}.", file=self.out)
+                print(session_expiry_text(creds), file=self.out)
                 self.print_quota_best_effort(token=creds['access_token'])
                 return creds
             error = payload.get('error')
@@ -438,6 +439,10 @@ class Client:
         if status != 200:
             raise _http_error(status, payload, 'whoami_failed')
         payload['credential_source'] = 'SHOTEN_API_KEY (environment)' if source == 'api_key' else 'shotensec login'
+        if source != 'api_key':
+            creds = load_credentials(self.env) or {}
+            if creds.get('refresh_expires_at'):
+                payload['login_refresh_expires_at'] = int(creds['refresh_expires_at'])
         return payload
 
     def print_quota_best_effort(self, token=None):
@@ -572,7 +577,18 @@ def quota_summary(info):
                f"Paid credits: {info.get('credits', 'unknown')} (1 credit per full scan)")
     if info.get('free_scans_remaining') == 0:
         summary += ' | Free scan already used (use --mode full, 1 credit)'
+    if info.get('login_refresh_expires_at'):
+        summary += ' | ' + session_expiry_text({'refresh_expires_at': info['login_refresh_expires_at']})
     return summary
+
+
+def session_expiry_text(creds):
+    """0.2.7 (G): the CLI login ends after a period without any refresh exchange."""
+    at = int(creds.get('refresh_expires_at') or 0)
+    if at <= 0:
+        return 'Login expiry: unknown (server did not report it)'
+    when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(at))
+    return f'Login expires if unused until {when}; using the CLI before then renews it'
 
 
 def write_history(root, bundle_text, view, receipt=None, clock=time.time, env=None):

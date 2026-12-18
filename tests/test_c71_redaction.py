@@ -36,12 +36,13 @@ def test_pipe_bearer_fully_masked_and_fingerprinted(serialized):
     source = f'Authorization = "Bearer {token}"'
     if serialized:
         source = json.dumps({'args': [source]})
-    masked, observations = Redactor().text(source)
+    redactor = Redactor()
+    masked, observations = redactor.text(source)
     assert token not in masked and tail not in masked
     assert '1234567' not in masked and '[MASK' in masked
     assert not re.search(r'\[MASK[^\]]*\]\|', masked)
-    assert fingerprint(token) in {o['fingerprint'] for o in observations}
-    assert all(len(o['fingerprint']) == 64 for o in observations)
+    assert redactor.group_tag(token) in {o['fingerprint'] for o in observations}
+    assert all(len(o['fingerprint']) == 32 for o in observations)
 
 
 @pytest.mark.parametrize('marker', ['[MASK]', '[MASKED:literal]'])
@@ -50,11 +51,12 @@ def test_pipe_bearer_partial_mask_guard(marker, length):
     _, tail = pipe_canary()
     tail = tail[:length]
     source = f'Authorization = "Bearer {marker}|{tail}"'
-    masked, observations = Redactor().text(source)
+    redactor = Redactor()
+    masked, observations = redactor.text(source)
     assert tail not in masked and '[MASK' in masked
     assert not re.search(r'\[MASK[^\]]*\]\|', masked)
-    assert fingerprint(tail) in {o['fingerprint'] for o in observations}
-    assert all(len(o['fingerprint']) == 64 for o in observations)
+    assert redactor.group_tag(tail) in {o['fingerprint'] for o in observations}
+    assert all(len(o['fingerprint']) == 32 for o in observations)
     assert Redactor().text(masked) == (masked, [])
 
 
@@ -73,8 +75,8 @@ def test_collected_pipe_bearer_has_no_raw_tail(tmp_path):
     assert not re.search(r'\[MASK[^\]]*\]\|', serialized)
     for path in (codex, mcp):
         record = next(f for f in bundle['files'] if f['path'] == str(path))
-        assert fingerprint(token) in {o['fingerprint'] for o in record['credentials']}
-        assert all(len(o['fingerprint']) == 64 for o in record['credentials'])
+        assert record['credentials'] and all(len(o['fingerprint']) == 32 and o['fingerprint'] != fingerprint(token) for o in record['credentials'])
+        assert all(len(o['fingerprint']) == 32 for o in record['credentials'])
 
 
 @pytest.mark.parametrize('template', [
@@ -89,18 +91,19 @@ def test_collected_pipe_bearer_has_no_raw_tail(tmp_path):
 def test_inline_secrets(template, secret):
     source = template.format(s=secret)
     for text in (source, json.dumps({'args': ['-c', source]})):
-        masked, observations = Redactor().text(text)
+        redactor = Redactor()
+        masked, observations = redactor.text(text)
         assert secret not in masked
         assert '[MASK' in masked
-        assert fingerprint(secret) in {o['fingerprint'] for o in observations}
-        assert all(len(o['fingerprint']) == 64 for o in observations)
+        assert redactor.group_tag(secret) in {o['fingerprint'] for o in observations}
+        assert all(len(o['fingerprint']) == 32 for o in observations)
 
 
 @pytest.mark.parametrize('flag', ['--api-key', '--token', '--secret'])
 def test_json_flag_array(flag):
     text, obs = Redactor().text(json.dumps({'args': [flag, CANARY]}))
     assert CANARY not in text
-    assert fingerprint(CANARY) in {o['fingerprint'] for o in obs}
+    assert obs and all(len(o['fingerprint']) == 32 and o['fingerprint'] != fingerprint(CANARY) for o in obs)
 
 
 @pytest.mark.parametrize('value', [
@@ -114,7 +117,8 @@ def test_placeholder_and_benign_values(value):
     for text in (f'API_TOKEN="{value}"', f'--token "{value}"',
                  json.dumps({'args': ['--api-key', value]}),
                  json.dumps({'env': {'API_TOKEN': value}})):
-        masked, observations = Redactor().text(text)
+        redactor = Redactor()
+        masked, observations = redactor.text(text)
         assert masked == text
         assert observations == []
 
@@ -144,7 +148,7 @@ def test_collected_serialized_shell_secret_and_adjacent_flags(tmp_path):
     assert CANARY not in serialized and HEX not in serialized
     file = next(f for f in bundle['files'] if f['path'] == str(path))
     for secret in (CANARY, HEX):
-        assert fingerprint(secret) in {o['fingerprint'] for o in file['credentials']}
+        assert file['credentials'] and all(len(o['fingerprint']) == 32 and o['fingerprint'] != fingerprint(secret) for o in file['credentials'])
     json.loads(file['text'])  # escaped shell quoting remains valid JSON
 
 
@@ -154,7 +158,7 @@ def test_cli_version(flag):
     result = subprocess.run([sys.executable, '-m', 'shotensec', flag],
                             capture_output=True, text=True, env=env)
     assert result.returncode == 0
-    assert result.stdout == 'shotensec 0.2.6\n'
+    assert result.stdout == 'shotensec 0.2.7\n'
     assert result.stderr == ''
 
 

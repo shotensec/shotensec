@@ -10,8 +10,9 @@ followed) and applies five small, public checks:
         network commands or touch credential stores (exfiltration footguns);
         echo/printf text and shell comments are not commands (0.2.6)
   SL004 hidden zero-width / bidirectional / tag Unicode in instruction files
-  SL005 pinned MCP package version with a published CVE or malware record
-        (small offline table, `KNOWN_BAD`)
+  SL005 MCP package version with a published advisory or malware record
+        (offline snapshot `advisories.json` shared with the hosted scanner;
+        exact pins are affected, unresolved ranges only "may resolve")
 
 This is a footgun lint, not the Shoten security assessment: a clean lint is
 not a pass. Nothing is uploaded.
@@ -29,7 +30,7 @@ RULES = {
     'SL002': 'permission or approval bypass',
     'SL003': 'hook, script, skill or instruction invokes a network command or credential store',
     'SL004': 'hidden zero-width / bidirectional Unicode in an instruction file',
-    'SL005': 'pinned MCP package version with a known CVE or malware record',
+    'SL005': 'MCP package version with a known advisory or malware record',
 }
 
 # ---------------------------------------------------------------- file roles
@@ -219,36 +220,72 @@ def unpinned_package(command, args):
 
 # ---------------------------------------------------------------- SL005 known-bad
 
-# Curated, offline, high-confidence only: a published advisory names the package
-# and the affected range. (package, ecosystem, first bad, first fixed or None, id, why)
-# Add rows only from a primary advisory (GHSA / OSV / NVD); this is not a feed.
-KNOWN_BAD = (
-    ('mcp-remote', 'npm', (0, 0, 5), (0, 1, 16), 'CVE-2025-6514',
-     'OS command injection from a malicious server authorization_endpoint (GHSA-6xpm-ggf7-wc3p)'),
-    ('postmark-mcp', 'npm', (1, 0, 16), None, 'MAL-2025-47604',
-     'malicious release BCCs every sent email to an attacker (OSV MAL-2025-47604), no safe later version'),
-)
-_KNOWN_NAMES = '|'.join(re.escape(row[0]) for row in KNOWN_BAD)
-# `mcp-remote@0.1.15` in launches/instructions; `"mcp-remote": "0.1.15"` in package.json.
-KNOWN_BAD_AT = re.compile(r'(?<![\w@/.-])(' + _KNOWN_NAMES + r')@[=v]?(\d+(?:\.\d+){0,3})(?!\w|\.\d)')
-KNOWN_BAD_DEP = re.compile(r'"(' + _KNOWN_NAMES + r')"\s*:\s*"[=v]?(\d+(?:\.\d+){0,3})"')
+# Offline advisory snapshot shared with the hosted scanner (`shotensec/advisories.json`,
+# imported at maintenance time from OSV: GHSA, OpenSSF MAL, PyPA). Exact or
+# lock-resolved versions are "affected"; unresolved ranges only "may resolve" to an
+# affected version; packages outside the snapshot are not checked (never "safe").
+from . import advisories as _adv
+
+_SNAP_NAMES = sorted({p['name'] for p in (_adv.snapshot() or {}).get('packages') or [] if p['advisories']},
+                     key=len, reverse=True)
+_KNOWN_NAMES = '|'.join(re.escape(n) for n in _SNAP_NAMES) or r'(?!x)x'
+# `mcp-remote@0.1.15` / `@^0.1.15` / `@>=0.1.16` (npm) and `mcp==1.0.0` / `mcp@1.0.0` (PyPI via
+# uvx/pipx) in launches/instructions; `"mcp-remote": "0.1.15"` / `"^0.1.15"` in package.json.
+# 2026-12-18 repair (R2): range operators are captured and passed unpadded to the shared
+# matcher, so lint classifies a launch exactly like the hosted scanner's L6-R36.
+KNOWN_BAD_AT = re.compile(r'(?<![\w@/.-])(' + _KNOWN_NAMES + r')(?:@|(?=[=~>]=))'
+                          r'((?:[\^~]|>=|~=|==?)?\s*v?\d+(?:\.\d+){0,3}(?:\.x)?)(?!\w|\.\d)')
+KNOWN_BAD_DEP = re.compile(r'"(' + _KNOWN_NAMES + r')"\s*:\s*"((?:[\^~]|>=)?\s*[=v]?\d+(?:\.\d+){0,3})"')
 
 
-def _version(text):
-    parts = tuple(int(x) for x in text.split('.'))
-    return parts + (0,) * (3 - len(parts)) if len(parts) < 3 else parts
+_SNAP_ECO = {}
+for _p in (_adv.snapshot() or {}).get('packages') or []:
+    _SNAP_ECO.setdefault(_p['name'], []).append(_p['ecosystem'])
+_PYPI_LAUNCHERS = {'uvx', 'pipx', 'pip', 'pip3', 'uv'}
+_NPM_LAUNCHERS = {'npx', 'bunx', 'pnpm', 'dlx', 'npm', 'yarn', 'bun'}
+_LAUNCH_WORD = re.compile(r'(?<![\w./-])(' + '|'.join(sorted(_PYPI_LAUNCHERS | _NPM_LAUNCHERS, key=len, reverse=True))
+                          + r')(?![\w.-])')
+
+
+def _launcher_eco(launcher):
+    launcher = PurePosixPath(str(launcher or '')).name.lower()
+    return 'PyPI' if launcher in _PYPI_LAUNCHERS else 'npm' if launcher in _NPM_LAUNCHERS else None
+
+
+def _launch_ecosystems(text, rel):
+    """{arg: ecosystem} for package arguments of structured MCP launches (uvx/pipx → PyPI, npx/bunx/pnpm → npm)."""
+    out = {}
+    for spec in mcp_servers(text, rel).values():
+        eco = _launcher_eco(spec['command'])
+        for arg in spec['args']:
+            if eco and not arg.startswith('-'):
+                out.setdefault(arg, eco)
+    return out
+
+
+def _sl005_ecosystems(package, token, line, start, launches, dep):
+    """Ecosystems to check for one SL005 match: structured launcher, nearest launcher word on the
+    line, package.json (npm), else the snapshot's ecosystem for that name."""
+    if dep:
+        return ['npm']
+    if token in launches:
+        return [launches[token]]
+    words = _LAUNCH_WORD.findall(line[:start])
+    if words:
+        return [_launcher_eco(words[-1])]
+    return _SNAP_ECO.get(package, ['npm'])
 
 
 def known_bad(package, version):
-    """(advisory_id, why, fixed) when an exact `package@version` is in KNOWN_BAD, else None."""
-    try:
-        v = _version(version)
-    except ValueError:
+    """(advisory_id, why, fixed) when an exact `package@version` is affected, else None (0.2.6 API)."""
+    exact = str(version or '').strip().lstrip('=v')
+    if re.fullmatch(r'\d+(?:\.\d+){0,3}', exact) and exact.count('.') < 2:
+        exact = '.'.join((exact.split('.') + ['0', '0'])[:3])
+    result = _adv.check('npm', package, exact)
+    if result['status'] != _adv.VULNERABLE:
         return None
-    for name, _eco, first_bad, fixed, advisory, why in KNOWN_BAD:
-        if name == package and v >= first_bad and (fixed is None or v < fixed):
-            return advisory, why, fixed
-    return None
+    first = result['advisories'][0]
+    return first['id'], first['summary'] or 'published advisory', first['fixed']
 
 
 def _line_of(text, needle, default=1):
@@ -452,7 +489,11 @@ def lint_text(rel, text, referenced=False):
     # 0.2.6: a script named by a config/doc but not under a hook folder is a
     # "referenced script", not a hook; shell-parse it (and hook files) so
     # echo/printf text and comments do not count as executed commands.
-    shell = hook and not instruction and not agent_config and not name.endswith(('.json', '.jsonc', '.toml', '.yaml', '.yml'))
+    # 0.2.7: a shell script under an agent folder (`.claude/hooks/x.sh`) is also an
+    # "agent config" by path; it is still shell, so printed text must not count as executed.
+    shell = hook and not instruction and not name.endswith(
+        ('.json', '.jsonc', '.toml', '.yaml', '.yml', '.py', '.js', '.mjs', '.cjs', '.ts', '.md')) and (
+        not agent_config or name.endswith(('.sh', '.bash', '.zsh')))
     origin = 'hook' if real_hook else 'referenced script' if referenced else 'hook command'
     skill = name == 'skill.md' or 'skills' in _parts(rel)[:-1]
     doc_kind = 'skill' if skill else 'rule/instruction'
@@ -464,18 +505,32 @@ def lint_text(rel, text, referenced=False):
                 runner, package, why = hit
                 add('SL001', 'high' if why == 'moving tag' else 'medium', _line_of(text, package),
                     f'MCP server "{sname}" runs `{runner} {package}` ({why}); pin an exact version')
-    # SL005: exact pins of a known-bad MCP package (launches, docs, package.json).
+    # SL005: MCP package versions in the offline advisory snapshot (launches, docs, package.json).
     if agent_config or instruction or hook or 'mcp' in name or name == 'package.json':
+        launches = _launch_ecosystems(text, rel) if (agent_config or 'mcp' in name) else {}
         for n, line in enumerate(lines, 1):
             seen = set()
             for rx in (KNOWN_BAD_AT, KNOWN_BAD_DEP):
                 for m in rx.finditer(line):
-                    hit = known_bad(m.group(1), m.group(2))
-                    if hit and (m.group(1), m.group(2)) not in seen:
-                        seen.add((m.group(1), m.group(2)))
-                        advisory, why, fixed = hit
-                        fix = f'upgrade to >= {".".join(map(str, fixed))}' if fixed else 'remove it'
-                        add('SL005', 'high', n, f'`{m.group(1)}@{m.group(2)}` is affected by {advisory}: {why}; {fix}')
+                    package, spec = m.group(1), m.group(2).replace(' ', '')
+                    ecos = _sl005_ecosystems(package, m.group(0).strip('"'), line, m.start(),
+                                             launches, rx is KNOWN_BAD_DEP)
+                    if (package, spec, tuple(ecos)) in seen:
+                        continue
+                    seen.add((package, spec, tuple(ecos)))
+                    exact = spec.lstrip('=v')
+                    result = {'status': _adv.NOT_CHECKED}
+                    for eco in ecos:
+                        result = _adv.check(eco, package, spec)
+                        if result['status'] in (_adv.VULNERABLE, _adv.MAY):
+                            break
+                    if result['status'] == _adv.VULNERABLE:
+                        fixed = result['advisories'][0]['fixed']
+                        fix = f'upgrade to >= {fixed}' if fixed else 'remove it'
+                        add('SL005', 'high', n, f'`{package}@{exact}` is affected by {_adv.describe(result)}; {fix}')
+                    elif result['status'] == _adv.MAY:
+                        add('SL005', 'medium', n, f'`{package}` range `{spec}` is unresolved and may install an '
+                            f'affected version ({_adv.describe(result)}); pin an exact fixed version or check the lockfile')
     # SL002: bypass flags in agent configs, hooks and instruction files.
     if agent_config or instruction or hook or name.endswith(('.json', '.jsonc', '.toml', '.yaml', '.yml')):
         for n, line in enumerate(lines, 1):

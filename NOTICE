@@ -1,0 +1,24 @@
+Shoten collector
+Copyright 2026 Shotensec
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Bundled third-party data
+------------------------
+shotensec/advisories.json is an offline snapshot derived from the OSV.dev API
+(https://api.osv.dev/v1), retrieved 2026-12-18 and limited to the package scope
+listed inside the file. OSV aggregates data from several upstream sources; the
+advisories retained in this snapshot carry identifiers from the following:
+
+- GitHub Advisory Database (GHSA), https://github.com/advisories
+  Licensed under Creative Commons Attribution 4.0 International (CC-BY-4.0),
+  https://creativecommons.org/licenses/by/4.0/
+- PyPA Advisory Database (PYSEC), https://github.com/pypa/advisory-database
+  Licensed under Creative Commons Attribution 4.0 International (CC-BY-4.0),
+  https://creativecommons.org/licenses/by/4.0/
+- OpenSSF Malicious Packages repository (MAL), https://github.com/ossf/malicious-packages
+  Licensed under Apache License, Version 2.0.
+- CVE records referenced by the above, https://www.cve.org (NVD terms apply).
+
+The data is provided for matching only and carries no warranty. Only the packages
+listed in the snapshot were checked; any other package is not checked, not safe.

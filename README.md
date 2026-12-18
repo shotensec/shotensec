@@ -1,6 +1,6 @@
 # Shoten collector
 
-`shotensec` is the open collector; its installed commands are `shotensec` and `shoten` (same entry point). It records masked evidence for the private Shoten engine. It contains no security findings, private rulepack, severity decisions or model calls. Evidence collection is offline. `login`/`status`/`whoami`/`logout`/`scan` talk to the Shoten API; a fresh login, or a logged-in `--dry-run`, also makes one best-effort, two-second account quota request so you can choose a scan mode (the local MCP server reaches it only through `scan`). Licensed under Apache-2.0.
+`shotensec` is the open collector; its installed commands are `shotensec` and `shoten` (same entry point). It records masked evidence for the private Shoten engine. It contains no security findings, private rulepack, severity decisions or model calls. Evidence collection is offline. `login`/`status`/`whoami`/`logout`/`scan` talk to the Shoten API; `--dry-run` is fully offline in both login states (use `shoten status` for a live quota check), and the local MCP server reaches the API only through `scan`. Unless you pass `--client-name`, login sends the generic label `shotensec-cli`, and bundles record the host label `local` unless `SHOTEN_HOST_LABEL` is set. Licensed under Apache-2.0.
 
 Python 3.11 or later; standard library at runtime. From this checkout:
 
@@ -15,6 +15,18 @@ Add `--home` or `--system` only for an authorized scope. `--home` reads supporte
 
 Use `--tools-export <file>` for an operator-supplied MCP tool export and `--baseline <file>` for the previous scan or an intended deny policy. Nothing is fetched. A replacement public discovery catalog can be supplied with `--catalog <json>`; its fields match `CATALOG` in `shotensec/collect.py`. Catalogs contain discovery data, never commands, private floors or attack patterns. Remote catalog fetching awaits Phase 3.
 
+## Re-test fixes (0.2.7)
+
+Built from the next round of tester feedback on 0.2.6.
+
+- **Advisory matching is now data-driven.** A small versioned offline snapshot (`shotensec/advisories.json`, derived from OSV.dev, with provenance and scope in the file) replaces the hand-curated SL005 table. `lint` now flags PyPI launchers (`uvx`, `pipx`) as well as npm ones, and handles range pins (`^`, `~`, `>=`, `==`, `~=`). Only listed packages are checked; everything else is "not checked", never "safe". Attribution: see `NOTICE`.
+- **Nested config coverage.** Configs such as `.vscode/mcp.json` are discovered even when the collector did not record a directory entry for the parent folder, so unpinned MCP launches there are no longer skipped.
+- **Secret path labels use a per-collection key.** Masked path segments are keyed HMAC tags with a random key generated per collection and never uploaded; labels stay consistent within one bundle but are not stable across collections. Exported credential fingerprints are gone.
+- **Offline dry-run and neutral labels.** `--dry-run` makes no quota request in either login state, and machine hostnames are not sent by default (see above).
+- **Login lifetime.** A new or rotated refresh token expires after 7 days of inactivity (`CLI_REFRESH_INACTIVITY_DAYS`, 1–30; default 7). Access tokens stay at one hour, and refresh-token reuse still revokes the family.
+- **`lint` precision.** Hook commands that only print a shell snippet (`echo`, `printf`) or live under `.claude/hooks/*.sh` are parsed the same way as other hooks. Settings hooks that print allow/deny JSON are no longer reported as executing actions.
+- Prefer `shoten lint` for quick checks; a clean lint is still not a security pass.
+
 ## Re-test fixes (0.2.6)
 
 Prompted by Akai Tek Labs' re-test of 0.2.5 on the OWASP BLT monorepo and the synthetic bait repo.
@@ -23,7 +35,7 @@ Prompted by Akai Tek Labs' re-test of 0.2.5 on the OWASP BLT monorepo and the sy
 - **Repository slugs are not bundle-wide secrets.** A value such as `owasp-blt/blt` (or a relative path) learned under a secret-looking key is masked where it was assigned and in that file only; it is no longer scrubbed from other files (for example GitLab issue URLs in `--full-tree`). Base64-style keys containing `/` and passwords such as `Summer/2024` are still scrubbed everywhere.
 - **`lint` SL003 precision.** In hook and referenced scripts, `echo`/`printf` arguments and `#` comments are not treated as commands (`echo " curl http://localhost:8787"` is not flagged). Pipes, `;`/`&&`, `$( )`, backticks, process substitution and redirections such as `> /dev/tcp/…` are still checked. Findings name the origin: `hook`, `referenced script` or `hook command`.
 - **`lint` SL003 in skills and instructions.** A skill or instruction that names a credential store (`~/.ssh/id_rsa`, `~/.aws/credentials`, `~/.netrc`, …) is now reported (`medium`; `low` with guard wording such as "never read …"); with a network command it is `high`.
-- **`lint` SL005 known-bad MCP versions.** Exact pins of an MCP package with a published advisory are flagged `high`, in MCP launches, skills/instructions and `package.json`. Offline table: `mcp-remote` 0.0.5–0.1.15 (CVE-2025-6514, fixed 0.1.16) and `postmark-mcp` ≥ 1.0.16 (OSV MAL-2025-47604). It is a small curated list, not a vulnerability feed.
+- **`lint` SL005 known-bad MCP versions.** Exact pins of an MCP package with a published advisory are flagged `high`, in MCP launches, skills/instructions and `package.json`. Offline table: `mcp-remote` 0.0.5–0.1.15 (CVE-2025-6514, fixed 0.1.16) and `postmark-mcp` ≥ 1.0.16 (OSV MAL-2025-47604). In 0.2.7 this was replaced by the packaged offline advisory snapshot (versioned, limited scope).
 
 The bundle format is unchanged (`bundle.py` is byte-identical to 0.2.4). Repro: `tests/test_akai_026.py`.
 
@@ -93,7 +105,7 @@ The contract and its limits are enforced in `shotensec/bundle.py`. Bundle versio
 
 Known secret files and symlinked paths are recorded without content reads, except for a bounded local `.npmrc` credential-presence check. The bundle records only an `npmrc-auth-present` or `npmrc-auth-absent` observation, never `.npmrc` content; unreadable or oversized files remain unknown. The named Linux `/proc/net` alias is resolved deliberately for listener observations. Other resolved reads must stay within the selected roots or explicit home/system/input sources. Indirect Git configuration prevents Git tracking probes; it is recorded as a gap. Unsupported file contents are listed for review. Deterministic ordering excludes wall-clock collection times.
 
-Privacy filtering masks recognized credential formats and sensitive assignments, headers, URLs and command arguments, including multiline assignments. Secret-shaped values are also removed from other outgoing strings. Generic code tokens are excluded. Secret-bearing path segments use stable digest labels so evidence references remain distinct and consistent. Credential locations remain available to the engine. Tests cover synthetic planted values and forbidden reads. This is pattern-based masking; it cannot establish that arbitrary unlabelled sensitive prose is safe to share. Inspect the dry-run before sharing any bundle. Limits or unreadable text are gaps, never a pass.
+Privacy filtering masks recognized credential formats and sensitive assignments, headers, URLs and command arguments, including multiline assignments. Secret-shaped values are also removed from other outgoing strings. Generic code tokens are excluded. Secret-bearing path segments use keyed labels (HMAC with a random per-collection key that is never uploaded), so evidence references stay distinct and consistent within one bundle but are deliberately not stable across collections. Credential locations remain available to the engine. Tests cover synthetic planted values and forbidden reads. This is pattern-based masking; it cannot establish that arbitrary unlabelled sensitive prose is safe to share. Inspect the dry-run before sharing any bundle. Limits or unreadable text are gaps, never a pass.
 
 Install from PyPI with `pip install shotensec` (Python 3.11+). Both `shotensec` and `shoten` commands are provided. `shoten scan` prints a clickable hosted Console `Report URL` in human output and includes `report_url` in `--json` / `--no-wait` output.
 

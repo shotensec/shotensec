@@ -6,7 +6,6 @@ import json
 import os
 import re
 import shutil
-import socket
 import stat
 import subprocess
 import sys as _sys
@@ -667,6 +666,14 @@ def model_facts(fh, suffix, size, redact, notes):
 class _TrimBulk(Exception):
     """Internal constant-cost Tier-3 rejection; no contributor ranking."""
 
+
+
+def bundle_host_label():
+    """0.2.7: uploaded bundles carry a generic host label, not the machine hostname.
+    The field stays (schema compatibility); SHOTEN_HOST_LABEL sets it explicitly."""
+    label = os.environ.get('SHOTEN_HOST_LABEL', '')
+    label = ''.join(c for c in label if c.isascii() and (c.isalnum() or c in '.-_'))[:64]
+    return label or 'local'
 
 def collect(scopes=(), home=False, system=False, baseline=None, tools_export=None, *, catalog=None, version_fn=None, command_fn=None,
             profile=None, exclude=(), max_bundle_bytes=None, progress=True, progress_stream=None,
@@ -1424,7 +1431,7 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                             include_scopes=list(data.get('include_scopes') or []),
                             excluded_records=profile_state['excluded'],
                             tier1_kept=sorted(profile_state['tier1_kept']))
-    bundle = dict(schema_version=1, collector=dict(version=__version__,catalog_version=catalog['version'],catalog_sha256=hashlib.sha256(json.dumps(catalog,sort_keys=True).encode()).hexdigest()), scope=dict(roots=[str(r) for r in roots],home=bool(home),system=bool(system),home_path=str(h) if home else '',host=socket.gethostname()), profile=profile_meta, files=sorted(files.values(),key=lambda f:f['path']),system=sys,inputs=dict(baseline=base,has_baseline=baseline is not None,tools_path=tools_path),collection=sorted(set(notes)))
+    bundle = dict(schema_version=1, collector=dict(version=__version__,catalog_version=catalog['version'],catalog_sha256=hashlib.sha256(json.dumps(catalog,sort_keys=True).encode()).hexdigest()), scope=dict(roots=[str(r) for r in roots],home=bool(home),system=bool(system),home_path=str(h) if home else '',host=bundle_host_label()), profile=profile_meta, files=sorted(files.values(),key=lambda f:f['path']),system=sys,inputs=dict(baseline=base,has_baseline=baseline is not None,tools_path=tools_path),collection=sorted(set(notes)))
     # File text/model facts were already filtered as they were collected. The
     # final global scrub catches cross-file literals without parsing them twice.
     bundle_metadata = {k: v for k, v in bundle.items() if k != 'files'}
