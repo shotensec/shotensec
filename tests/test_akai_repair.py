@@ -57,3 +57,13 @@ def test_r3_metadata_carries_scope():
     meta = advisories.metadata()
     assert meta['available'] and meta['packages'] == 24 and meta['ecosystems'] == {'npm': 17, 'PyPI': 7}
     assert 'NOT CHECKED' in meta['scope_note'] and 'not safe' in meta['scope_note']
+
+
+def test_sl005_mixed_launchers_same_token_keep_both_ecosystems(tmp_path):
+    """R8c: one file, two launchers using the same package@version token."""
+    txt = ('{"mcpServers":{"a":{"command":"npx","args":["mcp@1.0.0"]},'
+           '"b":{"command":"uvx","args":["mcp@1.0.0"]}}}')
+    out = lint_text('.mcp.json', txt)
+    hits = [f for f in out if f['rule'] == 'SL005']
+    # mcp@1.0.0 is a PyPI advisory; the token must still resolve to PyPI even though npx appears first.
+    assert hits

@@ -158,7 +158,7 @@ def test_cli_version(flag):
     result = subprocess.run([sys.executable, '-m', 'shotensec', flag],
                             capture_output=True, text=True, env=env)
     assert result.returncode == 0
-    assert result.stdout == 'shotensec 0.2.7\n'
+    assert result.stdout == 'shotensec 0.2.8\n'
     assert result.stderr == ''
 
 

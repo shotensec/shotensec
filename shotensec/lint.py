@@ -253,13 +253,17 @@ def _launcher_eco(launcher):
 
 
 def _launch_ecosystems(text, rel):
-    """{arg: ecosystem} for package arguments of structured MCP launches (uvx/pipx → PyPI, npx/bunx/pnpm → npm)."""
+    """{arg: [ecosystems]} for package arguments of structured MCP launches
+    (uvx/pipx → PyPI, npx/bunx/pnpm → npm). A token used by two servers with
+    different launchers keeps both ecosystems instead of the first one only."""
     out = {}
     for spec in mcp_servers(text, rel).values():
         eco = _launcher_eco(spec['command'])
         for arg in spec['args']:
             if eco and not arg.startswith('-'):
-                out.setdefault(arg, eco)
+                ecos = out.setdefault(arg, [])
+                if eco not in ecos:
+                    ecos.append(eco)
     return out
 
 
@@ -269,7 +273,7 @@ def _sl005_ecosystems(package, token, line, start, launches, dep):
     if dep:
         return ['npm']
     if token in launches:
-        return [launches[token]]
+        return list(launches[token])
     words = _LAUNCH_WORD.findall(line[:start])
     if words:
         return [_launcher_eco(words[-1])]

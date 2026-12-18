@@ -15,6 +15,10 @@ Add `--home` or `--system` only for an authorized scope. `--home` reads supporte
 
 Use `--tools-export <file>` for an operator-supplied MCP tool export and `--baseline <file>` for the previous scan or an intended deny policy. Nothing is fetched. A replacement public discovery catalog can be supplied with `--catalog <json>`; its fields match `CATALOG` in `shotensec/collect.py`. Catalogs contain discovery data, never commands, private floors or attack patterns. Remote catalog fetching awaits Phase 3.
 
+## Fixes (0.2.8)
+
+- **`lint` SL005 mixed launchers.** When one file declares two MCP servers with different launchers (`npx` and `uvx`) that pin the same `package@version` token, both ecosystems are now checked instead of only the first launcher's. Behaviour is otherwise unchanged from 0.2.7.
+
 ## Re-test fixes (0.2.7)
 
 Built from the next round of tester feedback on 0.2.6.
