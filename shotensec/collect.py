@@ -1,4 +1,5 @@
 """Read local evidence without evaluating security rules. Offline and stdlib only."""
+import collections
 import fnmatch
 import hashlib
 import importlib.metadata as metadata
@@ -237,6 +238,9 @@ def tier1_kind(rel):
 
 
 SECRET_DIR_MAX_ENTRIES = 50
+GIT_MODULES_MAX_DEPTH = 8
+GIT_MODULES_MAX_FILES = 256
+GIT_MODULES_MAX_DIRS = 512
 
 # ---------------------------------------------------------------- AI-layer scope (0.2.5)
 #
@@ -257,6 +261,7 @@ AI_NAMES = frozenset({
     '.codeiumignore', '.geminiignore', '.clineignore', '.rooignore', '.copilotignore', '.aider.conf.yml',
     'opencode.json', 'opencode.jsonc', '.continuerc.json', 'llms.txt', 'conventions.md', '.mcp.json.sample',
     '.gitignore',  # agent ignore surface: Claude Code / Cursor honour it when deciding what to read
+    '.git',  # submodule/worktree gitdir pointer file (regular file; L6-R29)
     # model / inference configuration
     'modelfile', 'tokenizer_config.json', 'generation_config.json', 'special_tokens_map.json', 'devcontainer.json',
     # dependency manifests (MCP / AI packages; small, not source code)
@@ -800,7 +805,8 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
         suffix = p.suffix.lower()
         is_model = suffix in catalog['model_suffixes'] and not any(x in ('site-packages', 'dist-packages') for x in p.parts)
         hook_script = p.parent.name in HOOK_DIRS and not p.name.endswith('.sample') and st.st_size <= MAX_TEXT_BYTES
-        is_text = (explicit or hook_script or is_sample(p) or suffix in catalog['text_suffixes']
+        gitlink = p.name == '.git' and st.st_size <= 4096
+        is_text = (explicit or hook_script or gitlink or is_sample(p) or suffix in catalog['text_suffixes']
                    or p.name in catalog['text_names'] or p.name.startswith('Dockerfile.')
                    or fnmatch.fnmatch(p.name.lower(), '*mcp*.json'))
         return is_model, is_text
@@ -895,7 +901,7 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                     text = data.decode('utf-8')
                 except UnicodeDecodeError:
                     text = data.decode('utf-8', 'replace'); f['invalid_utf8'] = True
-                if p.name == '.gitconfig' or (p.name == 'config' and p.parent.name in ('.git', 'git')):
+                if p.name == '.gitconfig' or (p.name == 'config' and (p.parent.name in ('.git', 'git') or '.git' in p.parts)):
                     # Remote URLs are irrelevant evidence: omit their sections
                     # entirely, even when credentials would otherwise be masked.
                     kept, in_remote = [], False
@@ -1051,6 +1057,59 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                             for hook in sorted(hooks.iterdir()):
                                 if not hook.name.endswith('.sample'):
                                     add(hook)
+                        # Submodule gitdirs (.git/modules/**/config and info/attributes; L6-R29).
+                        # Bounded BFS, never follow symlinks, skip git object/ref stores.
+                        modules = child / 'modules'
+                        if modules.is_dir() and not modules.is_symlink():
+                            add(modules)
+                            mod_files, mod_dirs = 0, 0
+                            visited_inodes = set()
+                            queue = collections.deque()
+                            try:
+                                mst = modules.lstat()
+                                visited_inodes.add((mst.st_dev, mst.st_ino))
+                                queue.append((modules, 0))
+                            except OSError:
+                                pass
+                            while queue:
+                                cur, depth = queue.popleft()
+                                try:
+                                    entries = sorted(os.scandir(cur), key=lambda e: e.name)
+                                except OSError:
+                                    continue
+                                for entry in entries:
+                                    if mod_files >= GIT_MODULES_MAX_FILES or len(pending) >= MAX_RECORDS:
+                                        notes.append(f'git modules collection limit ({GIT_MODULES_MAX_FILES}): {modules}')
+                                        queue.clear()
+                                        break
+                                    if entry.is_symlink():
+                                        continue
+                                    ep = Path(entry.path)
+                                    if entry.is_file(follow_symlinks=False):
+                                        if entry.name == 'config':
+                                            add(cur)
+                                            add(ep)
+                                            mod_files += 1
+                                        elif entry.name == 'attributes' and cur.name == 'info':
+                                            add(cur.parent)
+                                            add(cur)
+                                            add(ep)
+                                            mod_files += 1
+                                    elif entry.is_dir(follow_symlinks=False):
+                                        if depth >= GIT_MODULES_MAX_DEPTH or mod_dirs >= GIT_MODULES_MAX_DIRS:
+                                            continue
+                                        if entry.name in ('objects', 'refs', 'logs', 'worktrees', 'rr-cache'):
+                                            continue
+                                        try:
+                                            est = entry.stat(follow_symlinks=False)
+                                        except OSError:
+                                            continue
+                                        ino = (est.st_dev, est.st_ino)
+                                        if ino in visited_inodes:
+                                            continue
+                                        visited_inodes.add(ino)
+                                        mod_dirs += 1
+                                        queue.append((ep, depth + 1))
                     if name == 'node_modules' and not child.is_symlink():
                         for pattern in ('*/package.json', '@*/*/package.json'):
                             for pj in sorted(child.glob(pattern)):
