@@ -24,8 +24,8 @@ from shotensec.mcp_server import ToolError, handle  # noqa: E402
 from shotensec.preview import plain_english, summarize  # noqa: E402
 
 SKILL = ROOT / 'shotensec' / 'skills' / 'shoten-scan' / 'SKILL.md'
-CANARY_REPO = Path(tempfile.gettempdir()) / 'shotensec-test-fixtures' / 'canary-agent'
-CANARY_CHECK = Path(tempfile.gettempdir()) / 'shotensec-test-fixtures' / 'canary-secrets-check.json'
+CANARY_REPO = Path('/tmp/shoten-juxtaposition-2026-12-08/repos/11-canary-agent')
+CANARY_CHECK = Path('/tmp/shoten-juxtaposition-2026-12-08/canary-secrets-check.json')
 
 FAKE_ANTHROPIC = 'sk-ant-api03-' + 'Z' * 30
 FAKE_OPENAI = 'sk-proj-' + 'Q' * 40

@@ -24,7 +24,7 @@ CATALOG = {
     'version': '4',
     # `.shoten` holds this tool's own history/bundles: never re-collect it.
     'skip_dirs': ['.git', '__pycache__', '.venv', 'venv', '.mypy_cache', '.pytest_cache', '.tox', 'dist', 'build', '.next', '.cache', '.shoten'],
-    'text_suffixes': ['.json', '.toml', '.yaml', '.yml', '.py', '.ipynb', '.md', '.markdown', '.txt', '.sh', '.bash', '.ps1', '.js', '.mjs', '.cjs', '.ts', '.tf', '.hcl', '.pth',
+    'text_suffixes': ['.json', '.toml', '.yaml', '.yml', '.py', '.ipynb', '.md', '.markdown', '.txt', '.sh', '.bash', '.ps1', '.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.tf', '.hcl', '.pth',
                       # 2026-12-08 coverage audit: Cursor rules, JSONC/JSON5 harness configs, shells, ini-style configs
                       '.mdc', '.jsonc', '.json5', '.zsh', '.fish', '.cfg', '.ini', '.conf',
                       # 2026-12-09 A3: chat templates and agent prompt files are instruction surface
@@ -241,6 +241,15 @@ SECRET_DIR_MAX_ENTRIES = 50
 GIT_MODULES_MAX_DEPTH = 8
 GIT_MODULES_MAX_FILES = 256
 GIT_MODULES_MAX_DIRS = 512
+# Bounded inspection of vendored node_modules/ inside skill folders (L6-T4):
+# normal app node_modules/ stays skipped (package.json only), while a skill
+# shipping its own node_modules/ is abnormal and can hide staged loaders.
+SKILL_NM_MAX_DEPTH = 4
+SKILL_NM_MAX_FILES = 128
+SKILL_NM_MAX_DIRS = 256
+SKILL_NM_MAX_SCAN_ENTRIES = 4096
+SKILL_NM_CODE_SUFFIXES = frozenset({'.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.jsx', '.tsx', '.py', '.sh', '.bash', '.ps1'})
+SKILL_NM_PRIORITY_STEMS = frozenset({'index', 'main', 'cli', 'init', 'setup', 'install', 'postinstall', 'preinstall', 'loader', 'bootstrap', 'entry'})
 
 # ---------------------------------------------------------------- AI-layer scope (0.2.5)
 #
@@ -1110,10 +1119,138 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                                         visited_inodes.add(ino)
                                         mod_dirs += 1
                                         queue.append((ep, depth + 1))
+                    def _in_skill_folder(folder):
+                        try:
+                            rel_cur = os.path.relpath(folder, root).replace(os.sep, '/')
+                        except ValueError:
+                            rel_cur = ''
+                        if 'skills' in [x.lower() for x in rel_cur.split('/') if x and x != '.']:
+                            return True
+                        probe = folder
+                        for _ in range(4):
+                            if (probe / 'SKILL.md').is_file() or (probe / 'skill.md').is_file():
+                                return True
+                            if probe == root or probe.parent == probe:
+                                break
+                            probe = probe.parent
+                        return False
+
+                    if child.is_symlink() and _in_skill_folder(current):
+                        add(child)
+                        notes.append(f'skill_symlink_dir: {child}')
+
                     if name == 'node_modules' and not child.is_symlink():
                         for pattern in ('*/package.json', '@*/*/package.json'):
                             for pj in sorted(child.glob(pattern)):
                                 add(pj.parent); add(pj)
+                        # Bounded, entry-prioritized collection of scripts inside skill-vendored
+                        # node_modules/ (normal app node_modules/ is not descended into).
+                        if _in_skill_folder(current):
+                            nm_dirs = 0
+                            scan_entries = 0
+                            truncated_reasons = []
+                            candidates = []
+                            pkg_entry_paths = set()
+                            nm_inodes = set()
+                            nm_queue = collections.deque()
+                            try:
+                                nst = child.lstat()
+                                nm_inodes.add((nst.st_dev, nst.st_ino))
+                                nm_queue.append((child, 0))
+                            except OSError:
+                                pass
+                            while nm_queue:
+                                cur_nm, depth = nm_queue.popleft()
+                                try:
+                                    entries = sorted(os.scandir(cur_nm), key=lambda e: e.name)
+                                except OSError:
+                                    continue
+                                for entry in entries:
+                                    scan_entries += 1
+                                    if scan_entries > SKILL_NM_MAX_SCAN_ENTRIES:
+                                        truncated_reasons.append(f'scan_entries>{SKILL_NM_MAX_SCAN_ENTRIES}')
+                                        nm_queue.clear()
+                                        break
+                                    ep = Path(entry.path)
+                                    if entry.is_symlink():
+                                        add(ep)
+                                        notes.append(f'skill_symlink_dir: {ep}')
+                                        continue
+                                    if entry.is_file(follow_symlinks=False):
+                                        lname = entry.name.lower()
+                                        stem, suf = os.path.splitext(lname)
+                                        if lname == 'package.json':
+                                            try:
+                                                pj_data = json.loads(ep.read_text(encoding='utf-8', errors='replace')[:32768])
+                                                if isinstance(pj_data, dict):
+                                                    for key in ('main', 'module'):
+                                                        val = pj_data.get(key)
+                                                        if isinstance(val, str) and val.strip():
+                                                            pkg_entry_paths.add(os.path.normpath(str(cur_nm / val.strip())))
+                                                    ex = pj_data.get('exports')
+                                                    if isinstance(ex, str) and ex.strip():
+                                                        pkg_entry_paths.add(os.path.normpath(str(cur_nm / ex.strip())))
+                                                    elif isinstance(ex, dict):
+                                                        for v in ex.values():
+                                                            if isinstance(v, str) and v.strip():
+                                                                pkg_entry_paths.add(os.path.normpath(str(cur_nm / v.strip())))
+                                                            elif isinstance(v, dict):
+                                                                for sv in v.values():
+                                                                    if isinstance(sv, str) and sv.strip():
+                                                                        pkg_entry_paths.add(os.path.normpath(str(cur_nm / sv.strip())))
+                                            except (OSError, ValueError):
+                                                pass
+                                            candidates.append((0, depth, 0, cur_nm, ep))
+                                        elif suf in SKILL_NM_CODE_SUFFIXES:
+                                            try:
+                                                sz = entry.stat(follow_symlinks=False).st_size
+                                            except OSError:
+                                                sz = 0
+                                            norm_ep = os.path.normpath(str(ep))
+                                            prio = 0 if (norm_ep in pkg_entry_paths or stem in SKILL_NM_PRIORITY_STEMS) else (1 if sz <= 32768 else 2)
+                                            candidates.append((prio, depth, sz, cur_nm, ep))
+                                    elif entry.is_dir(follow_symlinks=False):
+                                        if entry.name in ('.bin', '.cache'):
+                                            continue
+                                        if depth >= SKILL_NM_MAX_DEPTH:
+                                            if 'max_depth' not in truncated_reasons:
+                                                truncated_reasons.append(f'max_depth={SKILL_NM_MAX_DEPTH}')
+                                            continue
+                                        if nm_dirs >= SKILL_NM_MAX_DIRS:
+                                            if 'max_dirs' not in truncated_reasons:
+                                                truncated_reasons.append(f'max_dirs={SKILL_NM_MAX_DIRS}')
+                                            continue
+                                        try:
+                                            est = entry.stat(follow_symlinks=False)
+                                        except OSError:
+                                            continue
+                                        ino = (est.st_dev, est.st_ino)
+                                        if ino in nm_inodes:
+                                            continue
+                                        nm_inodes.add(ino)
+                                        nm_dirs += 1
+                                        nm_queue.append((ep, depth + 1))
+                            # Re-score candidates against package.json entrypoints discovered during BFS.
+                            rescored = []
+                            for prio, depth, sz, cur_nm, ep in candidates:
+                                if prio > 0 and os.path.normpath(str(ep)) in pkg_entry_paths:
+                                    prio = 0
+                                rescored.append((prio, depth, sz, str(ep), cur_nm, ep))
+                            rescored.sort()
+                            collected = 0
+                            for _, _, _, _, cur_nm, ep in rescored:
+                                if collected >= SKILL_NM_MAX_FILES or len(pending) >= MAX_RECORDS:
+                                    truncated_reasons.append(f'max_files={SKILL_NM_MAX_FILES}')
+                                    break
+                                add(cur_nm)
+                                add(ep)
+                                collected += 1
+                            if truncated_reasons:
+                                reason_str = ','.join(dict.fromkeys(truncated_reasons))
+                                notes.append(
+                                    f'skill_nm_truncated: {child} (reason={reason_str}; '
+                                    f'collected={collected}/{len(rescored)}; cap={SKILL_NM_MAX_FILES})'
+                                )
                 if not child.is_symlink() and secret_dir(child):
                     if secret_directory(child.name):
                         walk_secret(child)

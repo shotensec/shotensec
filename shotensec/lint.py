@@ -587,17 +587,38 @@ def lint_text(rel, text, referenced=False):
     return findings
 
 
+def _is_skill_vendored_nm(rel, skill_dirs):
+    """True when a node_modules path sits inside a skill folder (not normal app node_modules)."""
+    parts = _parts(rel)
+    if 'node_modules' not in parts:
+        return False
+    nm_idx = parts.index('node_modules')
+    if 'skills' in parts[:nm_idx]:
+        return True
+    prefix = '/'.join(parts[:nm_idx])
+    return any(prefix == sd or prefix.startswith(sd + '/') for sd in skill_dirs if sd)
+
+
 def lint_bundle(bundle, referenced=()):
     roots = [str(r) for r in bundle['scope']['roots']]
     referenced = set(referenced)
+    skill_dirs = set()
+    for f in bundle['files']:
+        if f['kind'] != 'file':
+            continue
+        rel = _relative(f['path'], roots)
+        if PurePosixPath(rel).name.lower() == 'skill.md':
+            parent = str(PurePosixPath(rel).parent)
+            skill_dirs.add('' if parent == '.' else parent)
     findings = []
     for f in bundle['files']:
         if f['status'] != 'read' or not f['text'] or f['kind'] != 'file':
             continue
         rel = _relative(f['path'], roots)
-        if '/node_modules/' in '/' + rel:
+        skill_nm = _is_skill_vendored_nm(rel, skill_dirs)
+        if '/node_modules/' in '/' + rel and not skill_nm:
             continue
-        findings.extend(lint_text(rel, f['text'], referenced=rel in referenced))
+        findings.extend(lint_text(rel, f['text'], referenced=(rel in referenced or skill_nm)))
     findings.sort(key=lambda x: (-SEVERITY_ORDER[x['severity']], x['path'], x['line'], x['rule']))
     gaps = sorted(_relative(f['path'], roots) for f in bundle['files'] if f['status'] in ('error', 'limit'))
     return {'schema': SCHEMA, 'uploaded': False, 'roots': roots, 'findings': findings,
