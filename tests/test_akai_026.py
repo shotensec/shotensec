@@ -341,10 +341,10 @@ def test_cli_lint_retest_bait(tmp_path, extra):
 
 
 def test_version_and_bundle_contract_unchanged(tmp_path):
-    assert __version__ == '0.2.10'
+    assert __version__ == '0.2.11'
     build_retest_bait(tmp_path)
     bundle = collect([tmp_path], progress=False, scope_mode='ai-layer')
-    assert bundle['collector']['version'] == '0.2.10'
+    assert bundle['collector']['version'] == '0.2.11'
     assert set(bundle) <= {'schema_version', 'collector', 'scope', 'files', 'system', 'inputs', 'collection', 'profile'}
     validate(loads(dumps(bundle)))
     import shotensec.bundle as bundle_mod

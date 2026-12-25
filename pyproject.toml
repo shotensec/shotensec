@@ -1,13 +1,23 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "shotensec"
-version = "0.2.10"
+version = "0.2.11"
 description = "Offline, deterministic, locally masked AI estate evidence collector"
+readme = {file = "README.md", content-type = "text/markdown"}
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{name = "Shoten"}]
+keywords = ["ai-security", "mcp", "agents", "static-analysis", "prompt-injection"]
 dependencies = []
+
+[project.urls]
+Homepage = "https://www.shotensec.com"
+Repository = "https://github.com/shotensec/shotensec"
+Issues = "https://github.com/shotensec/shotensec/issues"
 
 [project.scripts]
 shoten = "shotensec.__main__:main"
