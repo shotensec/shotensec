@@ -1,0 +1,42 @@
+name: Shoten AI-layer check
+description: Offline AI-layer lint with no secrets; optional hosted six-layer assessment.
+author: Shoten
+branding:
+  icon: shield
+  color: gray-dark
+inputs:
+  version:
+    description: shotensec release to install from PyPI.
+    required: false
+    default: '0.2.11'
+  fail-on:
+    description: Lowest finding severity that fails the check (low, medium, high).
+    required: false
+    default: low
+  api-key:
+    description: 'Optional Shoten key. Opts into uploading masked repository evidence for scan --mode free; no paid fallback.'
+    required: false
+    default: ''
+outputs:
+  status:
+    description: PASS, WARN, FAIL, or ERROR. WARN includes incomplete assessment.
+    value: ${{ steps.check.outputs.status }}
+  findings_count:
+    description: Number of lint findings or hosted fail/warn/review findings; unknown on error.
+    value: ${{ steps.check.outputs.findings_count }}
+  badge_markdown:
+    description: Static badge snapshot; empty on execution error. Does not update your README.
+    value: ${{ steps.check.outputs.badge_markdown }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+    - id: check
+      shell: bash
+      env:
+        SHOTEN_ACTION_VERSION: ${{ inputs.version }}
+        SHOTEN_ACTION_FAIL_ON: ${{ inputs.fail-on }}
+        SHOTEN_ACTION_API_KEY: ${{ inputs.api-key }}
+      run: python "$GITHUB_ACTION_PATH/scripts/github_action.py" --install

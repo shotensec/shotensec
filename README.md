@@ -53,28 +53,35 @@ Scan modes:
 - `--mode free`: uploads your masked bundle for deterministic checks on Shoten servers (no AI model is used).
 - `--mode full`: adds AI review and verification and uses 1 credit. Full scans support up to 250 collected records and 10,000,000 redacted bundle bytes. Split larger scopes rather than running a single full scan; there is no two-credit mode.
 
-## GitHub Actions
+## GitHub Action and badges
 
-Add this as `.github/workflows/shoten.yml` to run offline AI-layer linting on every push and pull request:
+Add these five lines as `.github/workflows/shoten.yml` to run offline AI-layer linting on every push and pull request:
 
 ```yaml
-name: Shoten lint
 on: [push, pull_request]
-permissions:
-  contents: read
 jobs:
   shoten:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install shotensec==0.2.11
-      - run: shoten lint --scope . --fail-on low
+    steps: [{uses: actions/checkout@v6}, {uses: shotensec/shotensec@main}]
 ```
 
-No secrets are required. Installation downloads the package; the lint step itself is offline. Raise `--fail-on` to `medium` or `high` to fail CI on fewer findings. A clean lint is not a six-layer security pass.
+No secrets or extra configuration are required. The action installs `shotensec==0.2.11` in an isolated temporary environment and runs `shoten lint --scope . --fail-on low --json`. Installation downloads Python and the package; the lint step itself is offline.
+
+Optional `with` inputs:
+
+- `version`: pin a specific `shotensec` release.
+- `fail-on`: threshold for failing CI (`low`, `medium`, or `high`).
+- `api-key`: explicitly opts into uploading masked evidence for `shoten scan --scope . --mode free --confirm-upload --json`. It never selects paid mode. Fork pull requests without the secret remain on offline lint.
+
+The Step Summary and outputs (`status`, `findings_count`, `badge_markdown`) report `PASS`, `WARN`, `FAIL`, or `ERROR`. Below-threshold findings and unreadable evidence yield `WARN`; findings at or above the threshold fail CI. A clean lint is not a six-layer security pass. Six-layer `PASS` requires explicit passing evidence across all six layers.
+
+Static SVG badge markdown for a verified clean lint snapshot, linked to your workflow:
+
+```markdown
+[![SHOTEN · AI-LAYER LINT · PASS](https://raw.githubusercontent.com/shotensec/shotensec/main/badges/shoten-lint-pass.svg)](../../actions/workflows/shoten.yml)
+```
+
+Badges are static SVG snapshots, not a live badge service. Pick the `PASS`, `WARN`, or `FAIL` asset after reviewing the run. See [BADGE-AND-ACTION.md](https://github.com/shotensec/shotensec/blob/main/BADGE-AND-ACTION.md) for full badge examples and optional hosted usage.
 
 ## Offline lint and bundle diff
 
