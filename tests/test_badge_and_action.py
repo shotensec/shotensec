@@ -31,7 +31,7 @@ def test_composite_action_contract():
     assert data['name'] and data['description']
     assert set(data['inputs']) == {'version', 'fail-on', 'api-key'}
     assert {k: v['default'] for k, v in data['inputs'].items()} == {
-        'version': '0.2.11', 'fail-on': 'low', 'api-key': ''}
+        'version': '0.2.12', 'fail-on': 'low', 'api-key': ''}
     assert all(v['required'] is False and v['description'] for v in data['inputs'].values())
     assert set(data['outputs']) == {'status', 'findings_count', 'badge_markdown'}
     for key, value in data['outputs'].items():
@@ -226,7 +226,7 @@ def test_opt_in_and_ambient_key_isolation(tmp_path, monkeypatch):
 def test_install_command_isolated_and_version_validated(tmp_path, monkeypatch):
     monkeypatch.setenv('SHOTEN_ACTION_API_KEY', '')
     monkeypatch.setenv('SHOTEN_ACTION_FAIL_ON', 'low')
-    monkeypatch.setenv('SHOTEN_ACTION_VERSION', '0.2.11')
+    monkeypatch.setenv('SHOTEN_ACTION_VERSION', '0.2.12')
     monkeypatch.setenv('PIP_EXTRA_INDEX_URL', 'https://unused.invalid')
     monkeypatch.setenv('GITHUB_OUTPUT', str(tmp_path / 'output'))
     monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(tmp_path / 'summary'))
@@ -237,13 +237,13 @@ def test_install_command_isolated_and_version_validated(tmp_path, monkeypatch):
         calls.append(cmd)
         if 'pip' in cmd:
             assert '--isolated' in cmd and '--index-url' in cmd
-            assert cmd[-1] == 'shotensec==0.2.11'
+            assert cmd[-1] == 'shotensec==0.2.12'
             assert 'PIP_EXTRA_INDEX_URL' not in kwargs['env']
             return subprocess.CompletedProcess(cmd, 0, '', '')
         return subprocess.CompletedProcess(cmd, 0, json.dumps(lint_report()), '')
     monkeypatch.setattr(action.subprocess, 'run', run)
     assert action.main(['--install']) == 0 and len(calls) == 2
-    monkeypatch.setenv('SHOTEN_ACTION_VERSION', '0.2.11; echo bad')
+    monkeypatch.setenv('SHOTEN_ACTION_VERSION', '0.2.12; echo bad')
     assert action.main(['--install']) == 2 and len(calls) == 2
 
 

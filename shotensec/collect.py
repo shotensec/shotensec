@@ -249,6 +249,14 @@ SKILL_NM_MAX_FILES = 128
 SKILL_NM_MAX_DIRS = 256
 SKILL_NM_MAX_SCAN_ENTRIES = 4096
 SKILL_NM_CODE_SUFFIXES = frozenset({'.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.jsx', '.tsx', '.py', '.sh', '.bash', '.ps1'})
+# Native programs and libraries inside a skill folder (TrojanPony, 2026-11-26): recorded by path,
+# size and SHA-256 only. Their bytes are hashed, never decoded or exported.
+SKILL_NATIVE = re.compile(r'\.(?:exe|scr|msi|com|dll|ocx|dylib|so(?:\.\d+)*)$', re.I)
+SKILL_NATIVE_MAGIC = (b'MZ', b'\x7fELF', b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf', b'\xfe\xed\xfa\xce')
+SKILL_NATIVE_MAX_FILES = 64
+SKILL_NATIVE_HASH_BYTES = 64_000_000   # per file; TrojanPony padded its library to 8-16 MB
+SKILL_NATIVE_HASH_TOTAL = 256_000_000
+SKILL_SNIFF_BYTES = 256
 SKILL_NM_PRIORITY_STEMS = frozenset({'index', 'main', 'cli', 'init', 'setup', 'install', 'postinstall', 'preinstall', 'loader', 'bootstrap', 'entry'})
 
 # ---------------------------------------------------------------- AI-layer scope (0.2.5)
@@ -321,7 +329,9 @@ def ai_layer_path(rel, model_suffixes=None):
         return True
     if suffix in AI_SUFFIXES or lname in AI_NAMES or any(fnmatch.fnmatchcase(lname, g) for g in AI_NAME_GLOBS):
         return True
-    if any(d in AI_DIRS for d in dirs):
+    # Treat case variants as the same discovery surface for portability; do not
+    # normalize record paths or merge case-distinct files on Linux.
+    if any(d.lower() in AI_DIRS for d in dirs):
         return True
     for i, d in enumerate(dirs):
         if d == '.github' and (i + 1 < len(dirs) and dirs[i + 1] in AI_GITHUB_DIRS):
@@ -810,6 +820,54 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             permitted_parents[parent] = permitted(parent)
         return permitted_parents[parent]
 
+    skill_folders = {}
+    native_state = {'files': 0, 'bytes': 0, 'more': False}
+
+    def skill_folder(folder):
+        """A folder on a `skills/` path, or one with a SKILL.md at most three levels up."""
+        key = str(folder)
+        if key not in skill_folders:
+            found = 'skills' in [x.lower() for x in Path(scope_path(folder)).parts]
+            probe = folder
+            for _ in range(4):
+                if found:
+                    break
+                found = any((probe / n).is_file() for n in ('SKILL.md', 'skill.md', 'Skill.md'))
+                if probe in allowed or probe.parent == probe:
+                    break
+                probe = probe.parent
+            skill_folders[key] = found
+        return skill_folders[key]
+
+    def skill_unknown_file(p, st):
+        """'text' for a `#!` script, 'native' for a program or library (noted here), else None.
+
+        Only called for a regular file in a skill folder whose name says nothing about its type."""
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return None
+            head = fh.read(SKILL_SNIFF_BYTES)
+            if not SKILL_NATIVE.search(p.name) and not head.startswith(SKILL_NATIVE_MAGIC):
+                script = head.removeprefix(b'\xef\xbb\xbf').startswith(b'#!')
+                return 'text' if script and st.st_size <= MAX_TEXT_BYTES else None
+            if native_state['files'] >= SKILL_NATIVE_MAX_FILES:
+                if not native_state['more']:
+                    native_state['more'] = True
+                    notes.append(f'skill native binaries: only the first {SKILL_NATIVE_MAX_FILES} were hashed; more are present')
+                return 'native'
+            native_state['files'] += 1
+            digest = 'not computed: large file'
+            if st.st_size <= SKILL_NATIVE_HASH_BYTES and native_state['bytes'] + st.st_size <= SKILL_NATIVE_HASH_TOTAL:
+                native_state['bytes'] += st.st_size
+                h_, left = hashlib.sha256(head), st.st_size - len(head)
+                while left > 0 and (chunk := fh.read(min(1 << 20, left))):
+                    h_.update(chunk)
+                    left -= len(chunk)
+                digest = h_.hexdigest()
+            notes.append(f'skill_native_binary: {p} (bytes={st.st_size}; sha256={digest})')
+            return 'native'
+
     def classify(p, st, explicit=False):
         suffix = p.suffix.lower()
         is_model = suffix in catalog['model_suffixes'] and not any(x in ('site-packages', 'dist-packages') for x in p.parts)
@@ -884,6 +942,8 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                 f['status'] = 'error'; return
             suffix = p.suffix.lower()
             is_model, is_text = classify(p, st, explicit)
+            if not is_model and not is_text and not proc_alias and skill_folder(p.parent):
+                is_text = skill_unknown_file(p, st) == 'text'
             # Reserve declared bytes before reading; bulk records can be skipped.
             if is_text and not is_model and st.st_size <= MAX_TEXT_BYTES:
                 budget.reserve(key, st.st_size, folder_label(key))
@@ -1201,6 +1261,9 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
                                             except (OSError, ValueError):
                                                 pass
                                             candidates.append((0, depth, 0, cur_nm, ep))
+                                        elif SKILL_NATIVE.search(lname) or lname == 'gup.xml':
+                                            # Before scripts: there are few, and only metadata is kept.
+                                            candidates.append((-1, depth, 0, cur_nm, ep))
                                         elif suf in SKILL_NM_CODE_SUFFIXES:
                                             try:
                                                 sz = entry.stat(follow_symlinks=False).st_size
@@ -1273,7 +1336,8 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
             for n in names:
                 p = current / n
                 if policy(p, is_dir=False) != 'drop':
-                    if layer and not in_layer(p, root):
+                    if layer and not in_layer(p, root) and not (
+                            (SKILL_NATIVE.search(n) or n.lower() == 'gup.xml') and skill_folder(current)):
                         layer_skipped.add(os.path.abspath(p))
                         continue
                     add(p)
@@ -1502,7 +1566,9 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
         # All installed metadata, so new private package lists do not narrow collection.
         package_names = {d.metadata.get('Name', '') for d in metadata.distributions()}
         if supplied_version_fn:
-            package_names.update(('vllm','sglang','litellm','lmdeploy','llama-cpp-python','torch','mcp','autogpt-platform-beta','agpt','awslabs.ecs-mcp-server','browser-use','languagemodels'))
+            package_names.update(('vllm','sglang','litellm','lmdeploy','llama-cpp-python','torch','mcp','autogpt-platform-beta','agpt','awslabs.ecs-mcp-server','browser-use','languagemodels',
+                                  'transformers','langflow','mcp-server-git','awslabs.aws-api-mcp-server','awslabs.security-agent-mcp-server',
+                                  'awslabs.aws-healthomics-mcp-server','adalflow','adalflow-runtime','adalflow-common','zotero-mcp-server','pymilvus'))
         for name in sorted(package_names):
             if not name:
                 continue
@@ -1514,6 +1580,10 @@ def collect(scopes=(), home=False, system=False, baseline=None, tools_export=Non
         for binary in ('ollama','llama-server','llama-cli'):
             val = cmd([binary, '--version'])
             sys['commands'][binary] = redact.text(val)[0] if val is not None else None
+        # Docker Sandboxes (CVE-2026-136998). A note, not a new command key: the bundle contract is frozen.
+        found = re.search(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,40})?', cmd(['sbx', '--version']) or '')
+        if found:
+            notes.append(f'docker_sandboxes_version: {found.group(0)}')
         val = cmd(['docker', 'ps', '--format', '{{.Names}}\t{{.Ports}}'])
         sys['commands']['docker'] = redact.text(val)[0] if val is not None else None
         import site

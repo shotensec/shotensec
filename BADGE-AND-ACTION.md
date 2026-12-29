@@ -12,7 +12,7 @@ jobs:
     steps: [{uses: actions/checkout@v6}, {uses: shotensec/shotensec@main}]
 ```
 
-The Action needs no secrets or configuration. It sets up Python 3.12, installs `shotensec==0.2.11` from PyPI into a temporary virtual environment, and runs `shoten lint --scope . --fail-on low --json`. Installation needs the network. The lint step uploads nothing, and the Action writes no files to your repository.
+The Action needs no secrets or configuration. It sets up Python 3.12, installs `shotensec==0.2.12` from PyPI into a temporary virtual environment, and runs `shoten lint --scope . --fail-on low --json`. Installation needs the network. The lint step uploads nothing, and the Action writes no files to your repository.
 
 `@main` follows the latest Action code. To pin it, replace `main` with a full commit SHA.
 
@@ -20,7 +20,7 @@ The Action needs no secrets or configuration. It sets up Python 3.12, installs `
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `version` | `0.2.11` | `shotensec` release to install from PyPI |
+| `version` | `0.2.12` | `shotensec` release to install from PyPI |
 | `fail-on` | `low` | Lowest finding severity that fails the check: `low`, `medium` or `high` |
 | `api-key` | empty | Opts into uploading masked evidence for a hosted scan |
 
