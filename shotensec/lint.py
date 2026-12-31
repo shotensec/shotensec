@@ -320,6 +320,17 @@ BYPASS = [
 
 # ---------------------------------------------------------------- SL003 exfil
 
+# `&('i'+'e'+'x')` runs Invoke-Expression without spelling it. Only a quoted
+# `+` join behind `&` or `.` that spells it is rewritten; every part is bounded.
+_PS_SPLIT_CALL = re.compile(r"""(?<![\w&])[&.][ \t]{0,8}\([ \t]{0,8}((?:['"][A-Za-z-]{0,32}['"][ \t]{0,8}\+[ \t]{0,8}){1,31}['"][A-Za-z-]{0,32}['"])[ \t]{0,8}\)""")
+
+
+def _ps_join_calls(line):
+    if "+" not in line:
+        return line
+    return _PS_SPLIT_CALL.sub(
+        lambda m: " iex" if "".join(re.findall(r"[A-Za-z-]+", m.group(1))).lower() in ("iex", "invoke-expression") else m.group(0), line)
+
 NETWORK = re.compile(r'(?<![\w.-])(curl|wget|nc|ncat|netcat|socat|telnet|scp|rsync|ftp|tftp|'
                      r'Invoke-WebRequest|Invoke-RestMethod|iwr|irm)(?![\w.-])')
 DEV_TCP = re.compile(r'/dev/(?:tcp|udp)/')
@@ -550,6 +561,7 @@ def lint_text(rel, text, referenced=False):
             continue
         if not (NETWORK.search(line) or DEV_TCP.search(line) or CRED_STORE.search(line)):
             continue
+        line = _ps_join_calls(line)
         view = shell_exec_view(line) if shell else line
         net = NETWORK.search(view) or DEV_TCP.search(view)
         cred = CRED_STORE.search(view)
