@@ -65,7 +65,7 @@ jobs:
     steps: [{uses: actions/checkout@v6}, {uses: shotensec/shotensec@main}]
 ```
 
-No secrets or extra configuration are required. The action installs `shotensec==0.2.12` in an isolated temporary environment and runs `shoten lint --scope . --fail-on low --json`. Installation downloads Python and the package; the lint step itself is offline.
+No secrets or extra configuration are required. The action installs `shotensec==0.2.13` in an isolated temporary environment and runs `shoten lint --scope . --fail-on low --json`. Installation downloads Python and the package; the lint step itself is offline.
 
 Optional `with` inputs:
 

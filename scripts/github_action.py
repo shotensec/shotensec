@@ -130,7 +130,7 @@ def main(argv=None):
         # Isolate installation from adopter dependencies and leave their tree alone.
         with tempfile.TemporaryDirectory(prefix='shoten-action-') as scratch:
             if '--install' in argv:
-                version = os.environ.get('SHOTEN_ACTION_VERSION', '0.2.12')
+                version = os.environ.get('SHOTEN_ACTION_VERSION', '0.2.13')
                 if not re.fullmatch(r'\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?', version):
                     raise ValueError('version must be a release number')
                 venv.EnvBuilder(with_pip=True).create(scratch)

@@ -8,7 +8,7 @@ inputs:
   version:
     description: shotensec release to install from PyPI.
     required: false
-    default: '0.2.12'
+    default: '0.2.13'
   fail-on:
     description: Lowest finding severity that fails the check (low, medium, high).
     required: false
